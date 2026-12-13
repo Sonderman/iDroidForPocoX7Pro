@@ -118,6 +118,20 @@ if [ -f "$O/lib/arm64-v8a/libvulkan_freedreno.so" ]; then
   cat build/gpu/driver/LICENSES.txt >> "$O/assets/NOTICES.txt"
   (cd "$O" && zip -q base.apk assets/NOTICES.txt)
 fi
+# The guest camera provider (scripts/build-camera.sh) is built with the iOS SDK; rebuild it
+# when missing or older than its sources, so a normal APK build carries a working Camera app.
+rebuild_camera=
+if [ ! -f build/camera/ISP.mediacapture ]; then
+  rebuild_camera=1
+elif [ guest/camera/provider.m -nt build/camera/ISP.mediacapture ] ||
+     [ guest/camera/preview-layer.m -nt build/camera/ISP.mediacapture ] ||
+     [ scripts/build-camera.sh -nt build/camera/ISP.mediacapture ]; then
+  rebuild_camera=1
+fi
+if [ -n "$rebuild_camera" ] && command -v xcrun >/dev/null 2>&1 &&
+   xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
+  scripts/build-camera.sh || echo "build-apk.sh: camera build failed; guest camera unavailable"
+fi
 if [ -f build/camera/ISP.mediacapture ]; then
   mkdir -p "$O/assets/camera"
   cp build/camera/ISP.mediacapture "$O/assets/camera/"
