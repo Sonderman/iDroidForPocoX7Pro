@@ -179,6 +179,9 @@ final class CameraLink implements Closeable {
                         cameraRotation = rotation;
                         zoomRatio = zoom;
                         copyRotation = softwareRotation;
+                        // The front sensor's native landscape frame needs another quarter turn
+                        // to stand upright in the portrait preview.
+                        if (client.front) copyRotation = (copyRotation + 90) % 360;
                         startPreview(client, sizes, info);
                     }
                     @Override public void onDisconnected(CameraDevice device) {
