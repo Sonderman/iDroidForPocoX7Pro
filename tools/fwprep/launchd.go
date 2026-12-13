@@ -15,7 +15,7 @@ import (
 // Bump whenever launchdDisabledLabels, launchdDisabledAppExtensions, or
 // launchdCoreKeepLabels changes so existing roots automatically re-prune from
 // launchd.plist.orig on the next `fwprep data`.
-const launchdPruneVersion = "p1-2-v16\n"
+const launchdPruneVersion = "p1-2-v17\n"
 
 // Daemons disabled in /private/var/db/com.apple.xpc.launchd/disabled.plist and removed
 // from /System/Library/xpc/launchd.plist. Covers hardware drivers absent on Android,
@@ -151,7 +151,6 @@ var launchdDisabledLabels = []string{
 	"com.apple.telephonyutilities.callservicesd",
 	"com.apple.callverificationd",
 	"com.apple.voicemail.vmd",
-	"com.apple.identityservicesd",
 	"com.apple.imagent",
 	"com.apple.transparencyd",
 	"com.apple.StatusKitAgent",
@@ -160,19 +159,12 @@ var launchdDisabledLabels = []string{
 
 	// iCloud / Push / Apple ID / Store / TV / Books / GameCenter / Wallet / Finance.
 	"com.apple.cloudd",
-	"com.apple.apsd",
 	"com.apple.syncdefaultsd",
 	"com.apple.backupd",
-	"com.apple.appleaccountd",
-	"com.apple.appleidsetupd",
-	"com.apple.akd",
 	"com.apple.cdpd",
 	"com.apple.ind",
 	"com.apple.followupd",
 	"com.apple.ndoagent",
-	"com.apple.devicecheckd",
-	"com.apple.adid",
-	"com.apple.amsengagementd",
 	"com.apple.bookassetd",
 	"com.apple.watchlistd",
 	"com.apple.videosubscriptionsd",
@@ -217,7 +209,6 @@ var launchdDisabledLabels = []string{
 	"com.apple.privacyaccountingd",
 	"com.apple.batteryintelligenced",
 	"com.apple.powerexperienced",
-	"com.apple.ctkd",
 	"com.apple.remoted",
 	"com.apple.centaurid",
 	"com.apple.networkserviceproxy",
@@ -325,6 +316,26 @@ var launchdReenabledLabels = []string{
 	"com.apple.jetpackassetd",
 	"com.apple.duetexpertd",
 	"com.apple.mobileassetd",
+	// Apple ID, App Store and AuthKit: their clients (Settings, StoreKit, AuthKit) send
+	// XPC requests and show nothing when the daemons are missing; without them the sign-in
+	// "Continue" and the App Store's first page never react.
+	"com.apple.identityservicesd",
+	"com.apple.appleaccountd",
+	"com.apple.appleaccounttransparencyd",
+	"com.apple.appleidsetupd",
+	"com.apple.akd",
+	// ctkd's com.apple.ctkd.token-client is where SecKeyCreateRandomKey sends the
+	// device-identity reference key: without it mobileactivationd and akd cannot build
+	// anisette, and every AuthKit sign-in ends in "Verification Failed" (-8004/-43004).
+	"com.apple.ctkd",
+	// akd/identityservicesd connect to com.apple.apsd for the 2FA push and IDS.
+	"com.apple.apsd",
+	"com.apple.amsengagementd",
+	"com.apple.devicecheckd",
+	"com.apple.adid",
+	"com.apple.fairplaydeviceidentityd",
+	"com.apple.iapauthd",
+	"com.apple.online-authd.xpc",
 }
 
 // Poster (wallpaper) AppExtensions removed from launchd.plist's AppExtensions table. None:
