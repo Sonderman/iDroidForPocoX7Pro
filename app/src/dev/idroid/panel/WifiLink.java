@@ -28,28 +28,47 @@ import java.net.InetAddress;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * The client end of ikernel's Wi-Fi link (kernel/hostlink.h): mirrors Android's live
- * Wi-Fi state, link properties, and signal metrics into iOS's en0 bridge (kernel/wifi.h).
+ * Wi-Fi state, link properties, security type, and signal metrics into iOS's en0 bridge
+ * (kernel/wifi.h). Without location permission Android redacts SSID and BSSID, in which
+ * case the guest receives the synthetic "Android Wi-Fi" identity.
  */
 final class WifiLink {
     private static final int MAGIC = 0x46574449;  // 'IDWF'
-    private static final byte[] FALLBACK_SSID = "ANDROID".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] FALLBACK_SSID = "Android Wi-Fi".getBytes(StandardCharsets.UTF_8);
     private static final byte[] FALLBACK_BSSID = {0x02, (byte) 0xd2, 0x7a, 0x00, 0x00, 0x02};
+
+    private static final byte SEC_UNKNOWN = 0;
+    private static final byte SEC_OPEN = 1;
+    private static final byte SEC_WEP = 2;
+    private static final byte SEC_WPA2_PSK = 3;
+    private static final byte SEC_WPA3_SAE = 4;
+    private static final byte SEC_EAP = 5;
+
+    private static final class NetEntry {
+        NetworkCapabilities caps;
+        LinkProperties props;
+    }
 
     private static WifiLink instance;
 
     private final Context app;
     private final Object lock = new Object();
+    private final LinkedHashMap<Network, NetEntry> wifiNetworks = new LinkedHashMap<>();
     private byte[] last;
     private boolean fresh;
     private LocalSocket socket;
     private boolean started;
-
-    private volatile Network activeWifiNetwork;
-    private volatile NetworkCapabilities activeCaps;
-    private volatile LinkProperties activeProps;
+    private int sessionGen;
+    private Thread worker;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private BroadcastReceiver receiver;
 
     private WifiLink(Context c) {
         app = c;
@@ -64,112 +83,70 @@ final class WifiLink {
         instance.begin();
     }
 
+    static synchronized void stop() {
+        if (instance != null) instance.shutdown();
+    }
+
+    /** Nudges the link to re-send when Android's default IPv4 route changes (e.g. VPN or cellular). */
+    static void refresh() {
+        WifiLink cur;
+        synchronized (WifiLink.class) {
+            cur = instance;
+        }
+        if (cur != null) cur.publishIfStarted();
+    }
+
     private void begin() {
-        if (started) return;
-        started = true;
+        final int gen;
+        synchronized (lock) {
+            if (started) return;
+            started = true;
+            gen = ++sessionGen;
+            wifiNetworks.clear();
+        }
 
         ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
         if (cm != null) {
             NetworkRequest req = new NetworkRequest.Builder()
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                     .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                     .build();
-            ConnectivityManager.NetworkCallback cb;
-            if (Build.VERSION.SDK_INT >= 31) {
-                cb = new ConnectivityManager.NetworkCallback(
-                        ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) {
-                    @Override
-                    public void onAvailable(Network network) {
-                        activeWifiNetwork = network;
-                        activeCaps = cm.getNetworkCapabilities(network);
-                        activeProps = cm.getLinkProperties(network);
-                        publish();
-                    }
-
-                    @Override
-                    public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
-                        activeWifiNetwork = network;
-                        activeCaps = caps;
-                        publish();
-                    }
-
-                    @Override
-                    public void onLinkPropertiesChanged(Network network, LinkProperties props) {
-                        activeWifiNetwork = network;
-                        activeProps = props;
-                        publish();
-                    }
-
-                    @Override
-                    public void onLost(Network network) {
-                        if (network.equals(activeWifiNetwork)) {
-                            activeWifiNetwork = null;
-                            activeCaps = null;
-                            activeProps = null;
-                            publish();
-                        }
-                    }
-                };
-            } else {
-                cb = new ConnectivityManager.NetworkCallback() {
-                    @Override
-                    public void onAvailable(Network network) {
-                        activeWifiNetwork = network;
-                        activeCaps = cm.getNetworkCapabilities(network);
-                        activeProps = cm.getLinkProperties(network);
-                        publish();
-                    }
-
-                    @Override
-                    public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
-                        activeWifiNetwork = network;
-                        activeCaps = caps;
-                        publish();
-                    }
-
-                    @Override
-                    public void onLinkPropertiesChanged(Network network, LinkProperties props) {
-                        activeWifiNetwork = network;
-                        activeProps = props;
-                        publish();
-                    }
-
-                    @Override
-                    public void onLost(Network network) {
-                        if (network.equals(activeWifiNetwork)) {
-                            activeWifiNetwork = null;
-                            activeCaps = null;
-                            activeProps = null;
-                            publish();
-                        }
-                    }
-                };
-            }
+            ConnectivityManager.NetworkCallback cb = createNetworkCallback(cm);
             try {
                 cm.registerNetworkCallback(req, cb);
+                synchronized (lock) {
+                    if (sessionGen == gen) networkCallback = cb;
+                    else cm.unregisterNetworkCallback(cb);
+                }
             } catch (SecurityException ignored) {
             }
 
-            // Seed initial snapshot from the current active network if it has Internet.
+            // Seed initial snapshot from the current active network if it is non-VPN Wi-Fi.
             try {
                 Network cur = cm.getActiveNetwork();
                 if (cur != null) {
                     NetworkCapabilities caps = cm.getNetworkCapabilities(cur);
-                    if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
                             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
-                        activeWifiNetwork = cur;
-                        activeCaps = caps;
-                        activeProps = cm.getLinkProperties(cur);
+                        LinkProperties props = cm.getLinkProperties(cur);
+                        synchronized (lock) {
+                            if (sessionGen == gen) {
+                                NetEntry e = new NetEntry();
+                                e.caps = caps;
+                                e.props = props;
+                                wifiNetworks.put(cur, e);
+                            }
+                        }
                     }
                 }
             } catch (SecurityException ignored) {
             }
         }
 
-        BroadcastReceiver receiver = new BroadcastReceiver() {
+        BroadcastReceiver r = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                publish();
+                publishIfStarted();
             }
         };
         IntentFilter filter = new IntentFilter();
@@ -177,17 +154,227 @@ final class WifiLink {
         filter.addAction(WifiManager.RSSI_CHANGED_ACTION);
         filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
         if (Build.VERSION.SDK_INT >= 33)
-            app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            app.registerReceiver(r, filter, Context.RECEIVER_NOT_EXPORTED);
         else
-            app.registerReceiver(receiver, filter);
+            app.registerReceiver(r, filter);
+
+        Thread t;
+        synchronized (lock) {
+            if (sessionGen != gen) {
+                try {
+                    app.unregisterReceiver(r);
+                } catch (IllegalArgumentException ignored) {
+                }
+                return;
+            }
+            receiver = r;
+            t = new Thread(() -> run(gen), "wifi-link");
+            worker = t;
+        }
 
         publish();
-        new Thread(this::run, "wifi-link").start();
+        t.start();
+    }
+
+    private void shutdown() {
+        ConnectivityManager.NetworkCallback cb;
+        BroadcastReceiver r;
+        LocalSocket s;
+        Thread t;
+        synchronized (lock) {
+            if (!started) return;
+            started = false;
+            sessionGen++;
+            fresh = false;
+            wifiNetworks.clear();
+            cb = networkCallback;
+            networkCallback = null;
+            r = receiver;
+            receiver = null;
+            s = socket;
+            socket = null;
+            t = worker;
+            worker = null;
+            lock.notifyAll();
+        }
+        if (cb != null) {
+            ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
+            if (cm != null) {
+                try {
+                    cm.unregisterNetworkCallback(cb);
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+        if (r != null) {
+            try {
+                app.unregisterReceiver(r);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        if (s != null) {
+            try {
+                s.close();
+            } catch (IOException ignored) {
+            }
+        }
+        if (t != null) t.interrupt();
+    }
+
+    private ConnectivityManager.NetworkCallback createNetworkCallback(ConnectivityManager cm) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            return new ConnectivityManager.NetworkCallback(
+                    ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) {
+                @Override
+                public void onAvailable(Network network) {
+                    onWifiAvailable(cm, network);
+                }
+
+                @Override
+                public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                    onWifiCapabilitiesChanged(cm, network, caps);
+                }
+
+                @Override
+                public void onLinkPropertiesChanged(Network network, LinkProperties props) {
+                    onWifiLinkPropertiesChanged(cm, network, props);
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    onWifiLost(network);
+                }
+            };
+        }
+        return new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(Network network) {
+                onWifiAvailable(cm, network);
+            }
+
+            @Override
+            public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                onWifiCapabilitiesChanged(cm, network, caps);
+            }
+
+            @Override
+            public void onLinkPropertiesChanged(Network network, LinkProperties props) {
+                onWifiLinkPropertiesChanged(cm, network, props);
+            }
+
+            @Override
+            public void onLost(Network network) {
+                onWifiLost(network);
+            }
+        };
+    }
+
+    private void onWifiAvailable(ConnectivityManager cm, Network network) {
+        NetworkCapabilities caps = null;
+        LinkProperties props = null;
+        try {
+            caps = cm.getNetworkCapabilities(network);
+            props = cm.getLinkProperties(network);
+        } catch (SecurityException ignored) {
+        }
+        synchronized (lock) {
+            if (!started) return;
+            NetEntry e = wifiNetworks.remove(network);
+            if (e == null) e = new NetEntry();
+            if (caps != null) e.caps = caps;
+            if (props != null) e.props = props;
+            wifiNetworks.put(network, e);
+        }
+        publish();
+    }
+
+    private void onWifiCapabilitiesChanged(ConnectivityManager cm, Network network, NetworkCapabilities caps) {
+        boolean needProps;
+        synchronized (lock) {
+            if (!started) return;
+            NetEntry cur = wifiNetworks.get(network);
+            needProps = cur == null || cur.props == null;
+        }
+        LinkProperties fetchedProps = null;
+        if (needProps) {
+            try {
+                fetchedProps = cm.getLinkProperties(network);
+            } catch (SecurityException ignored) {
+            }
+        }
+        synchronized (lock) {
+            if (!started) return;
+            NetEntry e = wifiNetworks.remove(network);
+            if (e == null) e = new NetEntry();
+            e.caps = caps;
+            if (e.props == null && fetchedProps != null) e.props = fetchedProps;
+            wifiNetworks.put(network, e);
+        }
+        publish();
+    }
+
+    private void onWifiLinkPropertiesChanged(ConnectivityManager cm, Network network, LinkProperties props) {
+        boolean needCaps;
+        synchronized (lock) {
+            if (!started) return;
+            NetEntry cur = wifiNetworks.get(network);
+            needCaps = cur == null || cur.caps == null;
+        }
+        NetworkCapabilities fetchedCaps = null;
+        if (needCaps) {
+            try {
+                fetchedCaps = cm.getNetworkCapabilities(network);
+            } catch (SecurityException ignored) {
+            }
+        }
+        synchronized (lock) {
+            if (!started) return;
+            NetEntry e = wifiNetworks.remove(network);
+            if (e == null) e = new NetEntry();
+            e.props = props;
+            if (e.caps == null && fetchedCaps != null) e.caps = fetchedCaps;
+            wifiNetworks.put(network, e);
+        }
+        publish();
+    }
+
+    private void onWifiLost(Network network) {
+        synchronized (lock) {
+            if (!started) return;
+            if (wifiNetworks.remove(network) == null) return;
+        }
+        publish();
+    }
+
+    private NetEntry selectActiveWifiLocked(Network active) {
+        if (wifiNetworks.isEmpty()) return null;
+        if (active != null) {
+            NetEntry e = wifiNetworks.get(active);
+            if (e != null && e.caps != null && e.caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+                return e;
+        }
+        List<Map.Entry<Network, NetEntry>> entries = new ArrayList<>(wifiNetworks.entrySet());
+        NetEntry fallback = null;
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            NetEntry e = entries.get(i).getValue();
+            if (e == null || e.caps == null || !e.caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+                continue;
+            if (e.caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                return e;
+            if (fallback == null) fallback = e;
+        }
+        return fallback;
+    }
+
+    private void publishIfStarted() {
+        synchronized (lock) {
+            if (!started) return;
+        }
+        publish();
     }
 
     @SuppressWarnings("deprecation")
     private WifiInfo currentWifiInfo(NetworkCapabilities caps) {
-        if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null;
         if (Build.VERSION.SDK_INT >= 29 && caps != null) {
             TransportInfo ti = caps.getTransportInfo();
             if (ti instanceof WifiInfo) return (WifiInfo) ti;
@@ -202,33 +389,88 @@ final class WifiLink {
         return null;
     }
 
+    private static byte mapSecurityType(WifiInfo info) {
+        if (info == null || Build.VERSION.SDK_INT < 31) return SEC_UNKNOWN;
+        switch (info.getCurrentSecurityType()) {
+            case WifiInfo.SECURITY_TYPE_OPEN:
+            case WifiInfo.SECURITY_TYPE_OWE:
+                return SEC_OPEN;
+            case WifiInfo.SECURITY_TYPE_WEP:
+                return SEC_WEP;
+            case WifiInfo.SECURITY_TYPE_PSK:
+                return SEC_WPA2_PSK;
+            case WifiInfo.SECURITY_TYPE_SAE:
+                return SEC_WPA3_SAE;
+            case WifiInfo.SECURITY_TYPE_EAP:
+            case WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE:
+            case WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE_192_BIT:
+            case WifiInfo.SECURITY_TYPE_PASSPOINT_R1_R2:
+            case WifiInfo.SECURITY_TYPE_PASSPOINT_R3:
+                return SEC_EAP;
+            default:
+                return SEC_UNKNOWN;
+        }
+    }
+
     private void publish() {
-        NetworkCapabilities caps = activeCaps;
-        LinkProperties props = activeProps;
-        boolean online = activeWifiNetwork != null && caps != null &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN);
-        boolean powered = online;
-        boolean associated = online;
+        ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
+        WifiManager wm = app.getSystemService(WifiManager.class);
+        boolean powered = false;
+        if (wm != null) {
+            try {
+                powered = wm.isWifiEnabled();
+            } catch (SecurityException ignored) {
+            }
+        }
+        Network active = null;
+        if (cm != null) {
+            try {
+                active = cm.getActiveNetwork();
+            } catch (SecurityException ignored) {
+            }
+        }
+        NetworkCapabilities caps = null;
+        LinkProperties props = null;
+        synchronized (lock) {
+            if (!started) return;
+            NetEntry chosen = selectActiveWifiLocked(active);
+            if (chosen != null) {
+                caps = chosen.caps;
+                props = chosen.props;
+            }
+        }
+        boolean associated = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+        if (associated) powered = true;
 
         int rssi = -52;
         int freq = 5180;
         int speed = 866;
+        byte security = SEC_UNKNOWN;
         byte[] ssidBytes = FALLBACK_SSID;
         byte[] bssidBytes = FALLBACK_BSSID;
 
         WifiInfo info = currentWifiInfo(caps);
         if (info != null) {
-            try {
-                int r = info.getRssi();
-                if (r > -120 && r < 0) rssi = r;
-                int f = info.getFrequency();
-                if (f >= 2400 && f <= 7200) freq = f;
-                int s = Build.VERSION.SDK_INT >= 29 ? info.getTxLinkSpeedMbps() : info.getLinkSpeed();
-                if (s <= 0) s = info.getLinkSpeed();
-                if (s > 0) speed = s;
-            } catch (SecurityException ignored) {
+            int r = info.getRssi();
+            if (r > -120 && r < 0) rssi = r;
+            int f = info.getFrequency();
+            if (f >= 2400 && f <= 7200) freq = f;
+            int s = Build.VERSION.SDK_INT >= 29 ? info.getTxLinkSpeedMbps() : info.getLinkSpeed();
+            if (s <= 0) s = info.getLinkSpeed();
+            if (s > 0) speed = s;
+            security = mapSecurityType(info);
+            String rawSsid = info.getSSID();
+            if (rawSsid != null && !rawSsid.isEmpty() && !"<unknown ssid>".equals(rawSsid)) {
+                if (rawSsid.length() >= 2 && rawSsid.startsWith("\"") && rawSsid.endsWith("\"")) {
+                    rawSsid = rawSsid.substring(1, rawSsid.length() - 1);
+                }
+                if (!rawSsid.isEmpty()) {
+                    byte[] utf8 = rawSsid.getBytes(StandardCharsets.UTF_8);
+                    if (utf8.length <= 32) ssidBytes = utf8;
+                }
             }
+            byte[] parsedBssid = parseMac(info.getBSSID());
+            if (parsedBssid != null) bssidBytes = parsedBssid;
         }
 
         byte[] ip4 = new byte[4];
@@ -274,9 +516,11 @@ final class WifiLink {
         if (slen > 0) System.arraycopy(ssidBytes, 0, ssidField, 0, slen);
         b.put(ssidField);
         b.put(bssidBytes, 0, 6);
-        b.put(new byte[10]);  // reserved
+        b.put(associated ? security : SEC_UNKNOWN);
+        b.put(new byte[9]);  // reserved
 
         synchronized (lock) {
+            if (!started) return;
             last = b.array();
             fresh = true;
             lock.notifyAll();
@@ -296,29 +540,31 @@ final class WifiLink {
         return out;
     }
 
-    private void run() {
+    private void run(int gen) {
         while (true) {
             byte[] report;
             LocalSocket s;
             synchronized (lock) {
-                while (!fresh) {
+                while (started && sessionGen == gen && !fresh) {
                     try {
                         lock.wait();
                     } catch (InterruptedException e) {
                         return;
                     }
                 }
+                if (!started || sessionGen != gen) return;
                 report = last;
                 fresh = false;
                 s = socket;
             }
             try {
-                if (s == null) s = connect();
+                if (s == null) s = connect(gen);
+                if (s == null) return;
                 OutputStream out = s.getOutputStream();
                 out.write(report);
                 out.flush();
             } catch (IOException e) {
-                lost(s);
+                lost(s, gen);
                 try {
                     Thread.sleep(1000);
                 } catch (InterruptedException x) {
@@ -328,7 +574,7 @@ final class WifiLink {
         }
     }
 
-    private LocalSocket connect() throws IOException {
+    private LocalSocket connect(int gen) throws IOException {
         LocalSocket s = new LocalSocket();
         try {
             s.connect(new LocalSocketAddress(socketPath(app).getPath(), LocalSocketAddress.Namespace.FILESYSTEM));
@@ -339,6 +585,13 @@ final class WifiLink {
             throw e;
         }
         synchronized (lock) {
+            if (!started || sessionGen != gen) {
+                try {
+                    s.close();
+                } catch (IOException ignored) {
+                }
+                return null;
+            }
             socket = s;
         }
         new Thread(() -> {
@@ -347,17 +600,19 @@ final class WifiLink {
                 }
             } catch (IOException ignored) {
             }
-            lost(s);
+            lost(s, gen);
         }, "wifi-link-watch").start();
         return s;
     }
 
-    private void lost(LocalSocket s) {
+    private void lost(LocalSocket s, int gen) {
         synchronized (lock) {
             if (socket != s) return;
             socket = null;
-            fresh = true;
-            lock.notifyAll();
+            if (started && sessionGen == gen) {
+                fresh = true;
+                lock.notifyAll();
+            }
         }
         if (s != null) {
             try {
