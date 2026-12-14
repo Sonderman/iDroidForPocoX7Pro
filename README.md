@@ -1,3 +1,50 @@
+## x7pro-stable — Device Performance
+
+Stable-branch benchmark for the phone fork: `x7pro-stable` at `2e834dd` (build
+`0.8-24-g2e834dd`, versionCode `535`), measured on 2026-12-14. These numbers are specific to
+this branch and device, not upstream `main`.
+
+**Device:** POCO X7 Pro (`2412DPC0AG` / `rodin`, MediaTek Dimensity 8400-Ultra `MT6899`,
+8 cores, 12 GB RAM), Android 16 (SDK 36), 1220×2712 @ 120 Hz. **Guest:** iOS 27.2.1
+(`24B156`, `iPhone14,7` phone root) on an existing prepared data volume; battery 78–79 %,
+~35 °C, connected over ADB.
+
+| Metric | Result |
+| --- | --- |
+| App start → Home Screen (cold guest boot, 3 runs) | **21.6 s** median (19.5 s / 21.6 s / 22.4 s) |
+| Memory — app process (`dumpsys meminfo`) | **148.4 MiB PSS** (242.2 MiB RSS) |
+| Memory — all app-uid processes (151 processes: app, `ikernel`, iOS, GPU host) | **2.53 GiB summed PSS** (2,651,694 kB) |
+| Home Screen swipe animation | **~90 fps sustained** (per-second 84–99 fps); swap→picture median **~12 ms** |
+| Frame timing target / longest frame | 6.25 ms target (¾ of 120 Hz); longest observed **55.9 ms** |
+| CPU — idle Home Screen (app + iOS) | **53 % of one CPU** (0.53 cores; 6.6 % of 8 cores) |
+| CPU — active Home Screen swipes (app + iOS) | **162 % of one CPU** (1.62 cores; 20.3 % of 8 cores) |
+| Wi-Fi | `on, associated, sec=3, 866 Mbps, en0 IPv4=present` (Android Wi-Fi bridge) |
+| Stability | Settings, Safari and Camera opened and returned Home; SpringBoard, `backboardd` and `wifid` PIDs unchanged; 0 abort/assert/watchdog/panic lines in `ikernel.log` |
+
+- **Boot:** `am force-stop dev.idroid.panel` → `am start dev.idroid.panel/.MainActivity` →
+  mtime of `files/root/private/var/idroid/home-ready`, polled every 0.25 s. First-time
+  firmware preparation/setup is not included.
+- **Memory:** PSS from `/proc/<pid>/smaps_rollup` summed over all processes owned by app UID
+  `u0_a421` (151 processes); summed RSS overcounts shared pages. Top PSS: `libgpuhost.so`
+  310.9 MiB, SpringBoard 232.8 MiB, `cameracaptured` 134.9 MiB, `audiomxd` 72.2 MiB,
+  `locationd` 70.8 MiB, `backboardd` 69.5 MiB, `dev.idroid.panel` 62.8 MiB.
+- **Frames:** continuous back-and-forth Home Screen swipes through the panel link, parsed
+  from `gpu-host`'s `the frame hint` lines in `files/gpu-host.log` (excluding partial
+  start/end seconds of each burst). A burst a few minutes after boot averaged ~72 fps while
+  the system was still settling; stabilized runs reached ~90 fps. "swap→picture" is
+  `gpu-host`'s internal present latency (per-second medians 8.8–15.2 ms), not SurfaceFlinger
+  glass timestamps; panel-link touch injection was used instead of Android input, so vendor
+  refresh-rate policy may differ from a real finger.
+- **CPU:** `/proc/<pid>/stat` user+system time over 10 s idle and 17.4 s sustained swiping,
+  divided by elapsed wall time. Whole-phone `/proc/stat`: 2.65 cores idle, 4.15 cores active.
+  Active top consumers: `backboardd` 55.9 %, `libgpuhost.so` 55.8 %, SpringBoard 35.3 %,
+  `dev.idroid.panel` 8.2 %.
+- **Stability:** a functional check also loaded `captive.apple.com` in Safari ("Success").
+  Background widget/extension terminations logged as `host signal 9` are normal memory
+  reclaim and not counted as failures.
+
+---
+
 <p align="center">
   <img src="assets/idroid-logo.svg" alt="iDroid" width="96" height="96">
 </p>
