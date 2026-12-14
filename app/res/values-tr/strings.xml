@@ -184,9 +184,12 @@
     <string name="settings_beta_detail">En güncel kodun her değişiklikte oluşturulan derlemelerini de sun</string>
     <string name="settings_beta_note">Beta derlemeleri test edilmeden yayımlanır. Kapalıyken yüklü olan sürüm bir sonraki kararlı sürüme kadar kalır: Android yeni bir sürümün üzerine eski sürümü yüklemez.</string>
     <string name="settings_language">Dil</string>
-    <string name="settings_language_row">Uygulama ve sistem dili</string>
+    <string name="settings_language_app">Uygulama dili</string>
     <string name="settings_language_system">Sistem varsayılanı</string>
-    <string name="settings_language_note">iDroid arayüzünün ve iOS\'un dilini ayarlar. iOS bir sonraki başlatmada değişir.</string>
+    <string name="settings_language_note">iDroid arayüzü bu dili kullanır.</string>
+    <string name="settings_language_guest">Konuk sistem dili</string>
+    <string name="settings_language_guest_system">Android\'i izle</string>
+    <string name="settings_language_guest_note">Konuk sistem bu dili bir sonraki başlatmada kullanır.</string>
     <string name="settings_device">Aygıt</string>
     <string name="settings_device_current">şu anda çalışıyor</string>
     <string name="settings_device_switch">%1$s aygıtına geçilsin mi?</string>

@@ -31,11 +31,12 @@ can use the same groups. On a branch with a single list, put the row beside its 
   longer explanation of scope, when a change applies, how to undo it or what data
   would be shared.
 
-The **Language** group sits above **Device**: it offers the system default and the
-translated languages listed in [AppLanguage](../app/src/dev/idroid/panel/AppLanguage.java).
-With the system default, the app follows Android and `Locales.apply` passes Android's
-languages to the guest. Any other choice overrides both the app's interface (through
-wrapped contexts) and the guest's language and region at the next boot.
+The **Language** group sits above **Device**. **App language** offers the system default
+and the translated languages listed in [AppLanguage](../app/src/dev/idroid/panel/AppLanguage.java);
+it changes only this app's interface through wrapped contexts and leaves the guest's
+preferences alone. On iOS, **Guest system language** defaults to **Follow Android**, which
+passes Android's languages to `Locales.apply`; choosing a language there is the only way
+to override the guest's language, region and keyboard, at the next boot.
 
 The refresh rate row uses the shared [Ui](../app/src/dev/idroid/panel/Ui.java) helper.
 
@@ -88,9 +89,10 @@ For example, a translation of the information button goes in
   `AppLanguage.NATIVE_NAMES` when it should appear in Settings → Language. Offered
   languages should have a complete translation (`values-tr` is complete). This
   project builds with aapt2, without Gradle, and uses `AppLanguage` rather than a
-  manifest locale config. With the system default, keep the Android UI language
-  separate from the system preferences passed to the guest by `Locales.apply` and
-  `fwprep locale`; an explicit choice in Settings intentionally overrides both.
+  manifest locale config. Keep the Android UI language separate from the system
+  preferences passed to the guest by `Locales.apply` and `fwprep locale`: App language
+  changes only the app, while the separate Guest system language row defaults to
+  Follow Android and is the explicit guest override.
 
 ## Checks
 
@@ -114,6 +116,6 @@ Review placement and wording separately. Test the applicable device types and on
 unsupported case. Check a long translation, large text, screen reader focus and, for
 right-to-left languages, direction and button order. Open and dismiss help without
 changing the setting or collecting data. Check the primary action still works. Try a
-missing translation and a language change. Changing the app's Language setting also
-changes the guest language at the next boot; with System default, changing only the
-Android app language leaves guest preferences alone.
+missing translation and a language change. Verify that changing App language leaves
+guest preferences alone, and that changing Guest system language takes effect on the
+guest at the next boot.

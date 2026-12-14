@@ -237,11 +237,13 @@ public final class SettingsActivity extends Activity {
                     if (checked) button.post(this::checkUpdate);  // what turning it on is for
                 });
         ui.footer(g, getString(R.string.settings_beta_note));
-        g = group(getString(R.string.settings_language));
-        row(g, getString(R.string.settings_language_row), AppLanguage.summary(this), v -> chooseLanguage());
-        ui.footer(g, getString(R.string.settings_language_note));
-        g = group(getString(R.string.settings_device));
         Device current = Device.current(this);
+        g = group(getString(R.string.settings_language));
+        row(g, getString(R.string.settings_language_app), AppLanguage.summary(this), v -> chooseLanguage());
+        if (current.ios())
+            row(g, getString(R.string.settings_language_guest), AppLanguage.guestSummary(this), v -> chooseGuestLanguage());
+        ui.footer(g, getString(current.ios() ? R.string.settings_language_guest_note : R.string.settings_language_note));
+        g = group(getString(R.string.settings_device));
         for (Device d : Device.listed()) {
             boolean now = d == current;
             String detail = d.system + " " + d.version + (now ? " · " + getString(R.string.settings_device_current) : "");
@@ -388,6 +390,14 @@ public final class SettingsActivity extends Activity {
         ui.choose(getString(R.string.settings_language), labels, AppLanguage.selected(this), which -> {
             AppLanguage.save(this, AppLanguage.TAGS[which]);
             recreate();
+        });
+    }
+
+    private void chooseGuestLanguage() {
+        String[] labels = AppLanguage.guestLabels(this);
+        ui.choose(getString(R.string.settings_language_guest), labels, AppLanguage.guestSelected(this), which -> {
+            AppLanguage.saveGuest(this, AppLanguage.TAGS[which]);
+            render();
         });
     }
 
