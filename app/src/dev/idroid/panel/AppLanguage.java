@@ -16,11 +16,13 @@ import java.util.Locale;
 final class AppLanguage {
     private static final String PREFS = "panel";
     private static final String KEY = "language";
+    /** Android's languages, kept before wrapped contexts can change the process default. */
+    private static volatile LocaleList systemLocales;
 
-    /** BCP 47 tags offered in Settings, most preferred first; "" follows Android. */
-    static final String[] TAGS = {"", "tr-TR", "en-US", "ja-JP", "zh-CN"};
+    /** BCP 47 tags offered in Settings; "" follows Android. */
+    static final String[] TAGS = {"", "en-US", "tr-TR", "ja-JP", "zh-CN"};
     /** Each language's name in itself; the first is replaced by a translated resource. */
-    private static final String[] NATIVE_NAMES = {null, "Türkçe", "English", "日本語", "简体中文"};
+    private static final String[] NATIVE_NAMES = {null, "English", "Türkçe", "日本語", "简体中文"};
 
     private AppLanguage() { }
 
@@ -50,10 +52,19 @@ final class AppLanguage {
         return labels(c)[selected(c)];
     }
 
+    /** Remembers the raw context's languages as Android's before any wrapped context is made. */
+    static void captureSystem(Context base) {
+        LocaleList list = base.getResources().getConfiguration().getLocales();
+        if (!list.isEmpty()) systemLocales = list;
+    }
+
     /** The languages for this app's resources and the guest; Android's list for the default. */
     static LocaleList locales(Context c) {
         String tag = saved(c);
-        if (tag.isEmpty()) return LocaleList.getDefault();
+        if (tag.isEmpty()) {
+            LocaleList list = systemLocales;
+            return list != null && !list.isEmpty() ? list : LocaleList.getDefault();
+        }
         return new LocaleList(Locale.forLanguageTag(tag));
     }
 
@@ -68,6 +79,7 @@ final class AppLanguage {
     }
 
     static Context wrap(Context base, String tag) {
+        captureSystem(base);
         if (tag == null || tag.isEmpty()) return base;
         Locale locale = Locale.forLanguageTag(tag);
         Configuration config = new Configuration(base.getResources().getConfiguration());

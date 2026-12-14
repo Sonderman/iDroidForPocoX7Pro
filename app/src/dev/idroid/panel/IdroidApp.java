@@ -15,6 +15,12 @@ public final class IdroidApp extends Application {
     private volatile Context localized;
 
     @Override
+    protected void attachBaseContext(Context base) {
+        AppLanguage.captureSystem(base);
+        super.attachBaseContext(base);
+    }
+
+    @Override
     public Resources getResources() {
         String tag = AppLanguage.saved(this);
         if (tag.isEmpty()) return super.getResources();
