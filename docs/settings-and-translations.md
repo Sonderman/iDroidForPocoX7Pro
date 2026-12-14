@@ -36,7 +36,9 @@ and the translated languages listed in [AppLanguage](../app/src/dev/idroid/panel
 it changes only this app's interface through wrapped contexts and leaves the guest's
 preferences alone. On iOS, **Guest system language** defaults to **Follow Android**, which
 passes Android's languages to `Locales.apply`; choosing a language there is the only way
-to override the guest's language, region and keyboard, at the next boot.
+to override the guest's language and region, at the next boot. `Locales.apply` also adds
+the simple keyboards it names by language and region; Japanese and Chinese input methods
+stay configured in iOS Settings.
 
 The refresh rate row uses the shared [Ui](../app/src/dev/idroid/panel/Ui.java) helper.
 
