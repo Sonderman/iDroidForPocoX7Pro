@@ -30,6 +30,7 @@ final class Locales {
     static void apply(Context c, File root) {
         File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
         if (!fwprep.exists()) return;
+        Context host = host(c);
         List<String> cmd = new ArrayList<>();
         cmd.add(fwprep.getPath());
         cmd.add("locale");
@@ -67,13 +68,13 @@ final class Locales {
             }
         }
         cmd.add("-hour24");
-        cmd.add(DateFormat.is24HourFormat(c) ? "yes" : "no");
-        int night = c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        cmd.add(DateFormat.is24HourFormat(host) ? "yes" : "no");
+        int night = host.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         if (night != Configuration.UI_MODE_NIGHT_UNDEFINED) {
             cmd.add("-dark");
             cmd.add(night == Configuration.UI_MODE_NIGHT_YES ? "yes" : "no");
         }
-        accessibility(c, cmd);
+        accessibility(host, cmd);
         try {
             Process p = new ProcessBuilder(cmd)
                     .redirectErrorStream(true)
@@ -86,6 +87,14 @@ final class Locales {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** The unwrapped application context: host preferences must not follow the app language. */
+    private static Context host(Context c) {
+        Context app = c.getApplicationContext();
+        if (app instanceof android.content.ContextWrapper)
+            return ((android.content.ContextWrapper) app).getBaseContext();
+        return app != null ? app : c;
     }
 
     /**

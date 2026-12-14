@@ -2,8 +2,10 @@
 
 package dev.idroid.panel;
 
+import android.app.LocaleManager;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.os.Build;
 import android.os.LocaleList;
 
 import java.util.Locale;
@@ -18,8 +20,6 @@ final class AppLanguage {
     private static final String PREFS = "panel";
     private static final String KEY = "language";
     private static final String GUEST_KEY = "guest-language";
-    /** Android's languages, kept before wrapped contexts can change the process default. */
-    private static volatile LocaleList systemLocales;
 
     /** BCP 47 tags offered in Settings; "" follows Android (or the app's default). */
     static final String[] TAGS = {"", "en-US", "tr-TR", "ja-JP", "zh-CN"};
@@ -80,28 +80,28 @@ final class AppLanguage {
         return guestLabels(c)[guestSelected(c)];
     }
 
-    /** Remembers the raw context's languages as Android's before any wrapped context is made. */
-    static void captureSystem(Context base) {
-        LocaleList list = base.getResources().getConfiguration().getLocales();
-        if (!list.isEmpty()) systemLocales = list;
-    }
-
-    /** The languages for this app's resources; Android's list for the system default. */
-    static LocaleList locales(Context c) {
-        String tag = saved(c);
-        if (tag.isEmpty()) return systemLocales();
-        return new LocaleList(Locale.forLanguageTag(tag));
-    }
-
-    /** The languages for the guest; Android's list unless a guest language is set. */
+    /** The languages for the guest; Android's system list unless a guest language is set. */
     static LocaleList guestLocales(Context c) {
         String tag = guest(c);
-        if (tag.isEmpty()) return systemLocales();
-        return new LocaleList(Locale.forLanguageTag(tag));
+        if (!tag.isEmpty()) return new LocaleList(Locale.forLanguageTag(tag));
+        if (Build.VERSION.SDK_INT >= 33) {
+            LocaleList system = systemLocales33(c);
+            if (system != null && !system.isEmpty()) return system;
+        }
+        LocaleList list = LocaleList.getDefault();
+        return list.isEmpty() ? new LocaleList(Locale.getDefault()) : list;
+    }
+
+    @android.annotation.TargetApi(33)
+    private static LocaleList systemLocales33(Context c) {
+        LocaleManager lm = c.getSystemService(LocaleManager.class);
+        return lm == null ? null : lm.getSystemLocales();
     }
 
     static Locale locale(Context c) {
-        LocaleList all = locales(c);
+        String tag = saved(c);
+        if (!tag.isEmpty()) return Locale.forLanguageTag(tag);
+        LocaleList all = c.getResources().getConfiguration().getLocales();
         return all.isEmpty() ? Locale.getDefault() : all.get(0);
     }
 
@@ -111,7 +111,6 @@ final class AppLanguage {
     }
 
     static Context wrap(Context base, String tag) {
-        captureSystem(base);
         if (tag == null || tag.isEmpty()) return base;
         Locale locale = Locale.forLanguageTag(tag);
         Configuration config = new Configuration(base.getResources().getConfiguration());
@@ -126,11 +125,6 @@ final class AppLanguage {
         Locale have = c.getResources().getConfiguration().getLocales().get(0);
         return !have.getLanguage().equals(want.getLanguage())
                 || !have.getCountry().equals(want.getCountry());
-    }
-
-    private static LocaleList systemLocales() {
-        LocaleList list = systemLocales;
-        return list != null && !list.isEmpty() ? list : LocaleList.getDefault();
     }
 
     private static int indexOf(String tag) {
