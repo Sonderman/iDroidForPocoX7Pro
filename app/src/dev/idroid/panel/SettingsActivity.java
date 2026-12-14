@@ -96,6 +96,10 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (!isFinishing() && AppLanguage.needsRefresh(this)) {
+            recreate();
+            return;
+        }
         if (resumedOnce && Device.current(this) == Device.MAC) {
             if (page == Page.MAIN && desktopDetail != null) desktopDetail.setText(desktopSummary());
             else if (page == Page.MAC_DESKTOP && !isFinishing() && !isDestroyed()) render();
@@ -115,6 +119,11 @@ public final class SettingsActivity extends Activity {
     protected void onActivityResult(int request, int result, android.content.Intent data) {
         super.onActivityResult(request, result, data);
         InstallActivity.picked(this, request, result, data);
+    }
+
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(AppLanguage.wrap(base));
     }
 
     @Override
@@ -228,6 +237,9 @@ public final class SettingsActivity extends Activity {
                     if (checked) button.post(this::checkUpdate);  // what turning it on is for
                 });
         ui.footer(g, getString(R.string.settings_beta_note));
+        g = group(getString(R.string.settings_language));
+        row(g, getString(R.string.settings_language_row), AppLanguage.summary(this), v -> chooseLanguage());
+        ui.footer(g, getString(R.string.settings_language_note));
         g = group(getString(R.string.settings_device));
         Device current = Device.current(this);
         for (Device d : Device.listed()) {
@@ -369,6 +381,14 @@ public final class SettingsActivity extends Activity {
         g = group(null);
         row(g, getString(R.string.settings_shutdown_all), getString(R.string.settings_shutdown_all_detail),
                 v -> confirmShutdownAll());
+    }
+
+    private void chooseLanguage() {
+        String[] labels = AppLanguage.labels(this);
+        ui.choose(getString(R.string.settings_language), labels, AppLanguage.selected(this), which -> {
+            AppLanguage.save(this, AppLanguage.TAGS[which]);
+            recreate();
+        });
     }
 
     private void chooseRefreshMode(Gpu.RefreshMode current) {

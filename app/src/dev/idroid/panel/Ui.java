@@ -19,8 +19,6 @@ import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.util.Locale;
-
 /**
  * The one card-and-row kit the settings and the first-run guide are built from, so that a
  * new setting or a new step looks like every other. Colours come from res/values/colors.xml
@@ -118,7 +116,7 @@ final class Ui {
      */
     LinearLayout card(LinearLayout body, String heading, int stroke) {
         if (heading != null) {
-            TextView h = label(body, heading.toUpperCase(Locale.getDefault()), 13, textSecondary);
+            TextView h = label(body, heading.toUpperCase(AppLanguage.locale(a)), 13, textSecondary);
             h.setPadding(dp(16), dp(24), dp(16), 0);
         }
         LinearLayout g = new LinearLayout(a);

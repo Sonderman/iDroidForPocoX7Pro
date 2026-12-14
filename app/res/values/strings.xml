@@ -182,6 +182,10 @@
     <string name="settings_beta">Beta builds</string>
     <string name="settings_beta_detail">Also offer builds of the latest code, made at every change</string>
     <string name="settings_beta_note">Beta builds are published without being tested. Turned off, the one installed stays until the next release: Android does not install an older version over a newer one.</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_row">App and system language</string>
+    <string name="settings_language_system">System default</string>
+    <string name="settings_language_note">Sets the language of the iDroid interface and iOS. iOS changes at the next boot.</string>
     <string name="settings_device">Device</string>
     <string name="settings_device_current">running now</string>
     <string name="settings_device_switch">Switch to %1$s?</string>

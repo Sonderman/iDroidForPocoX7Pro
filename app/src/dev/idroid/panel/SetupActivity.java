@@ -62,6 +62,11 @@ public final class SetupActivity extends Activity {
     private boolean switching;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(AppLanguage.wrap(base));
+    }
+
+    @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         ui = new Ui(this);
@@ -125,6 +130,10 @@ public final class SetupActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (!isFinishing() && AppLanguage.needsRefresh(this)) {
+            recreate();
+            return;
+        }
         render();  // what the user did elsewhere (Settings) shows on coming back
         main.post(tick);
     }
