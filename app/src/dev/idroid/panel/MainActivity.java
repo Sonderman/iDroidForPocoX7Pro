@@ -165,6 +165,11 @@ public final class MainActivity extends Activity {
     };
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(AppLanguage.wrap(base));
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         visible = self;
@@ -766,6 +771,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        if (!isFinishing() && AppLanguage.needsRefresh(this)) {
+            recreate();
+            return;
+        }
         if (displayManager != null && !mac && !watch) displayManager.registerDisplayListener(displayListener, volumeHandler);
         if (orientationLock != null) orientationLock.start();
         if (panel != null && !mac && !watch) panel.syncRotation();

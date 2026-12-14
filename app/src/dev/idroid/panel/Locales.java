@@ -35,9 +35,11 @@ final class Locales {
         cmd.add("locale");
         cmd.add("-root");
         cmd.add(root.getPath());
-        // The region and format locale is the first of the user's languages: Locale.getDefault()
-        // can be a later one, the first this app has resources for.
-        LocaleList all = LocaleList.getDefault();
+        // The guest language when one is set in Settings, else Android's languages (the app's
+        // own interface language does not change the guest). The region and format locale is
+        // the first of them: Locale.getDefault() can be a later one, the first this app has
+        // resources for.
+        LocaleList all = AppLanguage.guestLocales(c);
         Locale l = all.isEmpty() ? Locale.getDefault() : all.get(0);
         cmd.add("-locale");
         cmd.add(iosLocale(l));
