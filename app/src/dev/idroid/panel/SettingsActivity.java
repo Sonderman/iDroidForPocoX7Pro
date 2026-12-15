@@ -482,6 +482,7 @@ public final class SettingsActivity extends Activity {
         String[] labels = AppLanguage.labels(this);
         ui.choose(getString(R.string.settings_language), labels, AppLanguage.selected(this), which -> {
             AppLanguage.save(this, AppLanguage.TAGS[which]);
+            IosFiles.rootsChanged(this);
             recreate();
         });
     }
