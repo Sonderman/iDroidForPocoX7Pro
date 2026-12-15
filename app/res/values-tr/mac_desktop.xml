@@ -74,7 +74,7 @@
     <string name="mac_desktop_natural_scroll_off">Standart bilgisayar fare tekerleği kaydırma yönü</string>
     <string name="mac_desktop_hide_overlay">Ekran klavyesi düğmesini gizle</string>
     <string name="mac_desktop_hide_overlay_on">Fiziksel klavye takılıyken yüzen ⌨ düğmesini gizler</string>
-    <string name="mac_desktop_hide_overlay_off">Yüzen ⌨ düğmesini her zaman ekranda tutar</string>
+    <string name="mac_desktop_hide_overlay_off">Ayarlar\'da etkinleştirildiğinde yüzen ⌨ düğmesini ekranda tutar</string>
     <string name="mac_desktop_forward_audio">Sesi bilgisayara ilet</string>
     <string name="mac_desktop_forward_audio_on">macOS sesini scrcpy üzerinden bilgisayar hoparlörlerine aktarır</string>
     <string name="mac_desktop_forward_audio_off">Sesi telefonda tutar (--no-audio)</string>
