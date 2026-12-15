@@ -8,8 +8,8 @@
     <string name="send_no_files_app">Önce iOS\'ta Dosyalar uygulamasını bir kez açın, sonra yeniden gönderin.</string>
     <string name="send_folder">Android\'den</string>
     <plurals name="send_files_done">
-        <item quantity="one">%2$d dosyadan %1$d tanesi “iPhone\'umda › Android\'den” klasörüne eklendi</item>
-        <item quantity="other">%2$d dosyadan %1$d tanesi “iPhone\'umda › Android\'den” klasörüne eklendi</item>
+        <item quantity="one">iPhone\'umda › Android\'den: %1$d/%2$d dosya eklendi</item>
+        <item quantity="other">iPhone\'umda › Android\'den: %1$d/%2$d dosya eklendi</item>
     </plurals>
     <string name="send_to_android_channel">iOS\'tan dosyalar</string>
     <string name="send_to_android_received">iOS\'tan alındı (Download/iOS)</string>
