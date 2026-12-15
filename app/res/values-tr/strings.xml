@@ -48,6 +48,7 @@
     <string name="gpu_checking">GPU denetleniyor…</string>
     <string name="gpu_ok">GPU, iOS için çizebilir.</string>
     <string name="gpu_experimental">Deneysel GPU desteği (PanVK): GPU, iOS için çizebilir.</string>
+    <string name="gpu_pad_services">iPadOS\'u CPU çizer. GPU, yerleşik duvar kâğıtlarını hızlandırabilir.</string>
     <string name="gpu_services">iOS\'u CPU çizer. GPU, yerleşik duvar kâğıtlarını ve yüklüyse kamera sağlayıcısını hızlandırabilir.</string>
     <string name="diag_service_gpu">CPU (sınırlı GPU hızlandırma)</string>
     <string name="gpu_apps">GPU saatin kadranlarını ve uygulamalarını çizebilir; ekran işlemcide birleştirilir.</string>
@@ -64,7 +65,8 @@
     <string name="phantom_item">Alt süreç sınırı</string>
     <string name="phantom_off">Kaldırıldı</string>
     <string name="phantom_adb_confirmed">ADB ile kaldırıldı (belirttiğiniz gibi)</string>
-    <string name="phantom_on">Açık: iOS durdurulur</string>
+    <string name="phantom_on">Sınır doğrulanmadı</string>
+    <string name="phantom_adb_verify">ADB\'yi zaten kullandınız mı? Sınırı aşağıdan denetleyin. max_phantom_processes=2147483647 gösteriyorsa uyarı kalsa bile aşağıdaki “%1$s” düğmesine dokunun. Aksi takdirde sınırı kaldırma adımlarını izleyin.</string>
     <string name="phantom_not_needed">Bu Android sürümünde böyle bir sınır yok.</string>
     <string name="phantom_how_settings">Geliştirici seçeneklerinde <b>Alt süreç kısıtlamalarını devre dışı bırak</b> seçeneğini açın, sonra geri dönün.</string>
     <string name="phantom_how_devoptions">Geliştirici seçenekleri gizli. <b>Telefon hakkında</b> bölümünü açıp <b>Yapı numarası</b> (bazı telefonlarda: işletim sistemi sürümü) üzerine yedi kez dokunun, sonra geri dönün.</string>
@@ -117,6 +119,13 @@
     <string name="time_left">yaklaşık %1$s kaldı</string>
     <string name="notification_title_install">iOS aygıt yazılımı hazırlanıyor</string>
     <string name="firmware_delete">İndirmeyi sil</string>
+    <string name="staging_clean">Tamamlanmamış kurulumu temizle</string>
+    <string name="staging_title">%1$s için tamamlanmamış kurulum temizlensin mi?</string>
+    <string name="staging_detail">Bu yalnızca arşivden açılan geçici dosyaları siler. İndirmeyi sürdürebilir veya yerel IPSW dosyanızı yeniden kullanabilirsiniz. Yüklü sistemler ve verileri korunur.</string>
+    <string name="staging_working">Geçici kurulum dosyaları temizleniyor…</string>
+    <string name="staging_cleared">Geçici kurulum dosyaları temizlendi.</string>
+    <string name="staging_changed">Seçili aygıt veya kurulumu değişti. Hiçbir şey silinmedi.</string>
+    <string name="staging_failed">Bazı geçici dosyalar kaldı. Yeniden temizlemeyi deneyin.</string>
 
     <string name="notice_title">Yavaş bir iPhone bekleyin</string>
     <string name="notice_banner_title">Bu aygıt iDroid\'in önerdiklerinin altında</string>
@@ -128,7 +137,7 @@
 
     <string name="first_boot_title">İlk başlatma</string>
     <string name="first_boot_body">iOS\'un ilk başlatması uygulama kayıt defterini ve Ana Ekran\'ı oluşturur. Bu <b>yaklaşık bir dakika</b> sürer. Sonraki başlatmalar daha hızlıdır.\n\n• iDroid\'i açık ve ekranı açık tutun. Son uygulamalardan kaydırarak kapatmayın: bu iOS\'u durdurur.\n• Şarja takmanız daha iyidir: işlemciyi yoğun kullanır.\n• Sol kenardan Android\'in geri hareketi iOS\'un geri hareketidir. Ses tuşları iPhone\'un ses tuşlarıdır.</string>
-    <string name="first_boot_body_mac">macOS\'un ilk başlatması LoginWindow\'a önyüklenir ve masaüstü oturumunu oluşturur. Bu <b>yaklaşık bir dakika</b> sürer. Sonraki başlatmalar daha hızlıdır.\n\n• LoginWindow\'da <b>darwin</b> hesabı ve başlangıç parolası <b>darwin</b> ile oturum açın.\n• Android klavyesini ve Mac değiştirici çubuğunu açmak için sağ alt köşedeki yüzen <b>⌨</b> düğmesine dokunun.\n• Ekran göreli bir izleme dörtgeni gibi çalışır: işaretçiyi yönlendirmek için bir parmağınızı hareket ettirin, tıklamak için dokunun, bir pencereyi başlık çubuğundan sürüklemek için yarım saniye hareketsiz tutup kaydırın; sağ tıklamak veya kaydırmak için iki parmak kullanın.\n• iDroid\'i açık ve ekranı açık tutun. Şarja takmanız daha iyidir: işlemciyi yoğun kullanır.</string>
+    <string name="first_boot_body_mac">macOS\'un ilk başlatması LoginWindow\'a önyüklenir ve masaüstü oturumunu oluşturur. Bu <b>yaklaşık bir dakika</b> sürer. Sonraki başlatmalar daha hızlıdır.\n\n• LoginWindow\'da <b>darwin</b> hesabı ve başlangıç parolası <b>darwin</b> ile oturum açın.\n• Dokunma varsayılan olarak doğrudan ekranda çalışır. Üst ortadaki küçük çentik sekmesini aşağı çekin (veya dokunun), Mac çubuğu açılır ve yerel dokunma ile <b>İzleme dörtgeni</b> modu arasında anında geçiş yapabilirsiniz (bir parmak işaretçiyi hareket ettirir, tıklamak için dokunun, sürüklemek için yarım saniye basılı tutup kaydırın, sağ tıklamak veya kaydırmak için iki parmak kullanın).\n• Android klavyesini ve Mac değiştirici tuşlarını üst çubuktan veya sağ alt köşedeki yüzen <b>⌨</b> düğmesinden açın (Ayarlar\'da gizlenebilir).\n• iDroid\'i açık ve ekranı açık tutun. Şarja takmanız daha iyidir: işlemciyi yoğun kullanır.</string>
     <string name="first_boot_start">iOS\'u başlat</string>
     <string name="first_boot_no_firmware">Aygıt yazılımı henüz yüklenmedi.</string>
 
@@ -142,6 +151,13 @@
     <string name="ipa_pick">IPA yükle</string>
     <string name="ipa_pick_detail">%1$s içine yüklemek için yerel bir .ipa veya .tipa dosyası seçin</string>
     <string name="share_install">iDroid Yardımcısı</string>
+    <string name="folder_title">Paylaşılan Android klasörü</string>
+    <string name="folder_detail">iOS uygulamalarının salt okunur erişimi için bir klasör seçin, ardından iOS\'ta iDroid Yardımcısı\'nda bağlayın. İndirilen kopyalar iOS\'ta kalır.</string>
+    <string name="folder_selected">Paylaşılıyor: %1$s. Paylaşım durduğunda indirilen kopyalar iOS\'ta kalır.</string>
+    <string name="folder_choose">Klasör seç</string>
+    <string name="folder_stop">Paylaşımı durdur</string>
+    <string name="folder_ready">Klasör onaylandı. iOS\'ta iDroid Yardımcısı\'nda bağlayın.</string>
+    <string name="folder_failed">Bu klasöre okuma erişimi korunamıyor</string>
     <string name="share_detail">Paylaşılan IPA ve TIPA dosyaları ile pano aktarımları için iOS uygulamasını yönetin</string>
     <string name="share_detail_pad">Paylaşılan IPA ve TIPA dosyalarını yüklemek için iPad uygulamasını yönetin</string>
     <string name="helper_install_pad">Paylaşılan IPA ve TIPA dosyalarını iPad\'de açmak için iDroid Yardımcısı yüklensin mi?</string>
@@ -205,6 +221,16 @@
     <string name="settings_watch_charger">Saat şarjda</string>
     <string name="settings_watch_charger_on">Bu telefonla şarj olur ve kendi başına bırakıldığında Komodin modunu gösterir</string>
     <string name="settings_watch_charger_off">Bilekte, kendi piliyle çalışır</string>
+    <string name="settings_serial">Seri numarası</string>
+    <string name="settings_serial_default">%1$s (varsayılan)</string>
+    <string name="settings_serial_detail">%1$s sistemine bildirilir (Ayarlar › Genel › Hakkında). Yalnızca harf ve rakamlar; varsayılan (%2$s) için boş bırakın. %1$s yeniden başlatıldıktan sonra etkili olur.</string>
+    <string name="settings_serial_random">Rastgele</string>
+    <string name="settings_serial_invalid">1–32 ASCII harf veya rakam kullanın.</string>
+    <string name="settings_serial_saved">Seri numarası kaydedildi. Uygulamak için %1$s yeniden başlatılmalı.</string>
+    <string name="settings_serial_failed">Seri numarası kaydedilemedi: %1$s</string>
+    <string name="settings_serial_restart">%1$s şimdi yeniden başlatılsın mı?</string>
+    <string name="settings_serial_restart_detail">Yeni seri numarası bir sonraki başlatmada etkili olur. %1$s yeniden başlatılırsa çalışan oturum kapanır.</string>
+    <string name="settings_serial_restart_now">Yeniden başlat</string>
     <string name="settings_device_busy">Bir aygıt yazılımı indiriliyor veya yükleniyor. Önce duraklatın ya da bitmesini bekleyin.</string>
     <string name="settings_delete_system">Bir sistemi sil</string>
     <string name="settings_delete_system_detail">Yüklü bir sistemin kapladığı depolamayı boşalt</string>
@@ -215,10 +241,19 @@
     <string name="settings_delete_system_delete">Sil</string>
     <string name="settings_delete_system_done">Sistem silindi: %1$s boşaltıldı</string>
     <string name="settings_delete_system_failed">Sistemin tamamı silinemedi.</string>
+    <string name="settings_delete_system_installing">Bir uygulama yükleniyor. Bitince yeniden deneyin.</string>
+    <string name="settings_shutdown_all">Tüm örnekleri kapat</string>
+    <string name="settings_shutdown_all_detail">Çalışan tüm iDroid sistemlerini durdurur ve belleği boşaltmak için uygulamayı kapatır</string>
+    <string name="settings_shutdown_all_confirm">Tüm örnekler kapatılsın mı?</string>
+    <string name="settings_shutdown_all_confirm_detail">Çalışan tüm iDroid sistemleri durur ve uygulama kapanır. Yüklü uygulamalar ve veriler kalır.</string>
+    <string name="settings_shutdown_all_action">Kapat</string>
     <string name="settings_mac_touch">macOS dokunmatik girişi</string>
     <string name="settings_mac_touchscreen">Yerel dokunmatik ekran</string>
     <string name="settings_mac_trackpad">İzleme dörtgeni</string>
     <string name="settings_mac_touch_external">macOS harici bir ekranda gösterildiğinde bu aygıt bir izleme dörtgeni gibi davranır.</string>
+    <string name="settings_mac_keyboard_button">Yüzen klavye düğmesi</string>
+    <string name="settings_mac_keyboard_button_detail">Sağ alt köşede ⌨ düğmesini gösterir. Klavyeyi yine de üst çubuktan açabilirsiniz.</string>
+    <string name="mac_bar_handle_desc">Mac denetim çubuğunu aç</string>
     <string name="settings_refresh">Yenileme hızı</string>
     <string name="settings_refresh_auto">Otomatik</string>
     <string name="settings_refresh_auto_detail">Otomatik: bu ekranın yenileme hızı kadar hızlı çizer</string>
@@ -226,12 +261,18 @@
     <string name="settings_refresh_60_detail">60 Hz: daha kararlı hareket ve daha az pil kullanımı</string>
     <string name="settings_refresh_30">30 Hz (düşük seviye aygıtlar)</string>
     <string name="settings_refresh_30_detail">30 Hz: yavaş bir işlemci için en az iş yükü</string>
+    <string name="settings_gpu_driver">GPU sürücüsü</string>
+    <string name="settings_gpu_driver_auto">Otomatik</string>
+    <string name="settings_gpu_driver_turnip">Turnip</string>
+    <string name="settings_gpu_driver_system">Sistem</string>
     <string name="settings_turnip_mode">Turnip GPU modu</string>
     <string name="settings_turnip_detail">%1$s</string>
     <string name="settings_turnip_safe">Güvenli (UBWC yok)</string>
     <string name="settings_turnip_ubwc_hint">UBWC açık + bayrak ipucu</string>
     <string name="settings_turnip_ubwc">UBWC açık</string>
     <string name="settings_turnip_sysmem">Sistem belleği yedeği</string>
+    <string name="settings_performance">Performans katmanı</string>
+    <string name="settings_performance_detail">Teslim edilen kare hızı, ekran yenileme hızı ve konuk hedefi</string>
     <string name="settings_feedback">Sorun bildir</string>
     <string name="settings_feedback_detail">GitHub\'da: hata raporu, soru veya fikir</string>
     <string name="settings_logs">Günlükleri paylaş</string>
@@ -267,10 +308,20 @@
     <string name="update_failed">Denetlenemedi: %1$s</string>
 
     <string name="diag_title">Başlatma ve ekran tanılaması</string>
+    <string name="boot_preparing">iOS hazırlanıyor · %1$d sn</string>
+    <string name="boot_panel">Panel bekleniyor · %1$d sn</string>
+    <string name="boot_frame">Görüntü bekleniyor · %1$d sn</string>
+    <string name="boot_home">Ana Ekran sinyali bekleniyor · %1$d sn</string>
+    <string name="boot_help">%1$s\nTanılamayı görüntüle</string>
+    <string name="boot_wait">Beklemeye devam et</string>
+    <string name="boot_hide">İpucunu gizle</string>
+    <string name="boot_restart">iOS\'u yeniden başlat</string>
+    <string name="boot_confirm">İlk başlatma birkaç dakika sürebilir. Zorla yeniden başlatma kaydedilmemiş çalışmayı kaybettirebilir. Bu başlatmanın özeti Başlatma ve ekran tanılamasında yerel olarak saklanır.</string>
+    <string name="boot_previous">Son yeniden başlatmadan önce</string>
     <string name="diag_none">Bu uygulama oturumunda yerel başlatma kaydı yok.</string>
     <string name="diag_ended">Sona erdi</string>
     <string name="diag_host">Kullanılabilir RAM  %1$d / %2$d MiB\nAndroid ısı durumu  %3$s</string>
-    <string name="diag_boot">Başlatma süresi  %1$s\nSüreç başladı  %2$s\nPanel bağlandı  %3$s\nİlk kare gözlendi  %4$s\nAna Ekran hazır sinyali  %5$s\nİşleme istendi  %9$s\n\nSon kareden bu yana  %6$s\nSon örnek  %7$s fps (%8$s önce)\n\nPanel görünürken örneklenir. Sabit içerik sıfır güncelleme alabilir.</string>
+    <string name="diag_boot">Başlatma süresi  %1$s\nSüreç başladı  %2$s\nPanel bağlandı  %3$s\nİlk kare gözlendi  %4$s\nAna Ekran hazır sinyali  %5$s\nİşleme istendi  %9$s\n\nSon kareden bu yana  %6$s\nSon örnek  %7$s fps (%8$s önce)\nAndroid ekran  %10$s Hz\n\nPanel görünürken örneklenir. Sabit içerik sıfır güncelleme alabilir.</string>
     <string-array name="diag_heat"><item>Yok</item><item>Hafif</item><item>Orta</item><item>Ağır</item><item>Kritik</item><item>Acil</item><item>Kapanma</item></string-array>
 
     <string name="exit_title">Son konuk hatası</string>
