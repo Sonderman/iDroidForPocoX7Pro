@@ -15,7 +15,7 @@ import (
 // Bump whenever launchdDisabledLabels, launchdDisabledAppExtensions, or
 // launchdCoreKeepLabels changes so existing roots automatically re-prune from
 // launchd.plist.orig on the next `fwprep data`.
-const launchdPruneVersion = "p1-2-v17\n"
+const launchdPruneVersion = "p1-2-v21\n"
 
 // Daemons disabled in /private/var/db/com.apple.xpc.launchd/disabled.plist and removed
 // from /System/Library/xpc/launchd.plist. Covers hardware drivers absent on Android,
@@ -157,41 +157,30 @@ var launchdDisabledLabels = []string{
 	"com.apple.sociallayerd",
 	"com.apple.cmfsyncagent",
 
-	// iCloud / Push / Apple ID / Store / TV / Books / GameCenter / Wallet / Finance.
-	"com.apple.cloudd",
-	"com.apple.syncdefaultsd",
+	// iCloud / Push / Apple ID / Store / TV / GameCenter / Wallet / Finance.
 	"com.apple.backupd",
-	"com.apple.cdpd",
 	"com.apple.ind",
-	"com.apple.followupd",
 	"com.apple.ndoagent",
-	"com.apple.bookassetd",
 	"com.apple.watchlistd",
 	"com.apple.videosubscriptionsd",
 	"com.apple.gamed",
 	"com.apple.gamepolicyd",
 	"com.apple.passd",
-	"com.apple.financed",
 	"com.apple.seserviced",
 	"com.apple.frauddefensed",
 
-	// Routine / Find My / Maps Push / Health.
+	// Routine / Maps Push / Health.
 	"com.apple.routined",
 	"com.apple.Maps.mapspushd",
-	"com.apple.findmy.findmylocated",
-	"com.apple.icloud.findmydeviced",
-	"com.apple.icloud.searchpartyd",
 	"com.apple.healthd",
 
 	// Screen Time / Family Controls / MDM / Device Configuration.
-	"com.apple.ScreenTimeAgent",
 	"com.apple.ScreenTimeSettingsAgent",
 	"com.apple.UsageTrackingAgent",
 	"com.apple.FamilyControlsAgent",
 	"com.apple.ManagedSettingsAgent",
 	"com.apple.familycircled",
 	"com.apple.askpermissiond",
-	"com.apple.dmd",
 	"com.apple.deviceconfigurationd",
 	"com.apple.DeviceConfigurationAgent",
 	"com.apple.appmanagedfeaturesd",
@@ -227,6 +216,36 @@ var launchdDisabledLabels = []string{
 	"com.apple.contacts.postersyncd",
 	"com.apple.contacts.donation-agent",
 	"com.apple.assetsd.nebulad",
+}
+
+// iOS 和 iPadOS 按需启动账户相关服务，手表仍沿用原有的禁用策略。
+var accountServiceLabels = []string{
+	"com.apple.cloudd",
+	"com.apple.apsd",
+	"com.apple.appleaccountd",
+	"com.apple.appleidsetupd",
+	"com.apple.akd",
+	"com.apple.cdpd",
+	"com.apple.followupd",
+	"com.apple.adid",
+	"com.apple.ctkd",
+	"com.apple.identityservicesd",
+	"com.apple.syncdefaultsd",
+	"com.apple.findmy.findmylocated",
+	"com.apple.icloud.findmydeviced",
+	"com.apple.icloud.searchpartyd",
+	// Apple ID, App Store and AuthKit: their clients (Settings, StoreKit, AuthKit) send
+	// XPC requests and show nothing when the daemons are missing; without them the sign-in
+	// "Continue" and the App Store's first page never react. ctkd's
+	// com.apple.ctkd.token-client is where SecKeyCreateRandomKey sends the device-identity
+	// reference key: without it mobileactivationd and akd cannot build anisette, and every
+	// AuthKit sign-in ends in "Verification Failed" (-8004/-43004).
+	"com.apple.appleaccounttransparencyd",
+	"com.apple.amsengagementd",
+	"com.apple.devicecheckd",
+	"com.apple.fairplaydeviceidentityd",
+	"com.apple.iapauthd",
+	"com.apple.online-authd.xpc",
 }
 
 // Daemons an earlier prune disabled that apps turned out to need: disableDaemons takes them
@@ -293,7 +312,16 @@ var launchdDisabledLabels = []string{
 //	com.apple.mobileassetd: duetexpertd has it make the data vault of its
 //	DuetExpertCenterAsset first (MAEnsureDataVault), and aborts when that fails: without
 //	mobileassetd duetexpertd ends on a breakpoint each time it starts.
-var launchdReenabledLabels = []string{
+//	com.apple.bookassetd: Apple Books' asset and library daemon. Without its Mach service
+//	(com.apple.bookassetd), importing and opening local EPUB/PDF files fails with XPC
+//	connection invalidation and leaves the book stuck/unreadable. Starts on demand only.
+//	com.apple.financed, com.apple.ScreenTimeAgent: the Wallet and Screen Time widgets
+//	open their Core Data stores over XPC. Without these services they retry until
+//	chronod's watchdog terminates the extensions.
+//	com.apple.dmd: ScreenTimeAgent opens a DMFConnection (CATXPCTransport) to com.apple.dmd
+//	and reconnects without a pause when that connection is invalidated: with dmd missing,
+//	ScreenTimeAgent and launchd together kept one processor busy for as long as iOS ran.
+var launchdReenabledLabels = append([]string{
 	"com.apple.videocodecd",
 	"com.apple.nanoregistryd",
 	"com.apple.nanoregistrylaunchd",
@@ -316,27 +344,11 @@ var launchdReenabledLabels = []string{
 	"com.apple.jetpackassetd",
 	"com.apple.duetexpertd",
 	"com.apple.mobileassetd",
-	// Apple ID, App Store and AuthKit: their clients (Settings, StoreKit, AuthKit) send
-	// XPC requests and show nothing when the daemons are missing; without them the sign-in
-	// "Continue" and the App Store's first page never react.
-	"com.apple.identityservicesd",
-	"com.apple.appleaccountd",
-	"com.apple.appleaccounttransparencyd",
-	"com.apple.appleidsetupd",
-	"com.apple.akd",
-	// ctkd's com.apple.ctkd.token-client is where SecKeyCreateRandomKey sends the
-	// device-identity reference key: without it mobileactivationd and akd cannot build
-	// anisette, and every AuthKit sign-in ends in "Verification Failed" (-8004/-43004).
-	"com.apple.ctkd",
-	// akd/identityservicesd connect to com.apple.apsd for the 2FA push and IDS.
-	"com.apple.apsd",
-	"com.apple.amsengagementd",
-	"com.apple.devicecheckd",
-	"com.apple.adid",
-	"com.apple.fairplaydeviceidentityd",
-	"com.apple.iapauthd",
-	"com.apple.online-authd.xpc",
-}
+	"com.apple.bookassetd",
+	"com.apple.financed",
+	"com.apple.ScreenTimeAgent",
+	"com.apple.dmd",
+}, accountServiceLabels...)
 
 // Poster (wallpaper) AppExtensions removed from launchd.plist's AppExtensions table. None:
 // the wallpaper PosterBoard shows is whichever poster the Data volume has chosen, which can be
@@ -538,7 +550,8 @@ func disabledLabels(watch bool) []string {
 			out = append(out, l)
 		}
 	}
-	return append(out, watchDisabledLabels...)
+	out = append(out, watchDisabledLabels...)
+	return append(out, accountServiceLabels...)
 }
 
 func pruneLaunchdDoc(doc map[string]any) { pruneLaunchdDocFor(doc, false) }
@@ -705,6 +718,13 @@ func jobCmd(args []string) error {
 		}
 		if err := ensureMacDNSJob(*root); err != nil {
 			return err
+		}
+		if err := ensureMacDisplayOverride(*root); err != nil {
+			return err
+		}
+		// Like Wi-Fi on iOS: a damaged preferences file must not stop the boot.
+		if err := syncMacEthernet(*root); err != nil {
+			fmt.Fprintf(os.Stderr, "fwprep: cannot set macOS's Ethernet address: %v\n", err)
 		}
 		if err := preferMacLoginJPEG(*root); err != nil {
 			return err
