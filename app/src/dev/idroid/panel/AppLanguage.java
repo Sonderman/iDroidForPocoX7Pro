@@ -98,10 +98,18 @@ final class AppLanguage {
         return lm == null ? null : lm.getSystemLocales();
     }
 
+    /**
+     * The locale the saved app language selects. With no saved language, the unwrapped
+     * application context holds the system-resolved locale even when this screen still carries
+     * the configuration of a language override that was just cleared.
+     */
     static Locale locale(Context c) {
         String tag = saved(c);
         if (!tag.isEmpty()) return Locale.forLanguageTag(tag);
-        LocaleList all = c.getResources().getConfiguration().getLocales();
+        Context app = c.getApplicationContext();
+        Context base = app instanceof android.content.ContextWrapper
+                ? ((android.content.ContextWrapper) app).getBaseContext() : app;
+        LocaleList all = (base != null ? base : c).getResources().getConfiguration().getLocales();
         return all.isEmpty() ? Locale.getDefault() : all.get(0);
     }
 
