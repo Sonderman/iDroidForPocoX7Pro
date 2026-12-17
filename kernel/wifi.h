@@ -113,6 +113,10 @@ void current(Report* out);
 bool powered();
 bool associated();
 
+// Whether the guest's own Wi-Fi switch currently allows using Android's Internet.
+// The switch is independent of Android's Wi-Fi radio (the app may use cellular or Wi-Fi).
+bool internet_allowed();
+
 // Fork hooks for per-process kernel-event socket state.
 void before_fork();
 void after_fork(bool child);

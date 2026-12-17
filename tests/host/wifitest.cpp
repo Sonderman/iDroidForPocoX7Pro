@@ -77,6 +77,11 @@ static std::atomic<uint32_t> g_mock_en0_mask{0};
 
 namespace trap {
 bool net_en0_ipv4(uint32_t* addr, uint32_t* mask) {
+  if (wifi::enabled() && !wifi::internet_allowed()) {
+    if (addr) *addr = 0;
+    if (mask) *mask = 0;
+    return false;
+  }
   uint32_t a = g_mock_en0_addr.load(std::memory_order_acquire);
   uint32_t m = g_mock_en0_mask.load(std::memory_order_acquire);
   if (addr) *addr = a;
@@ -410,17 +415,16 @@ void test_events_and_handover() {
   check(recv_kev(fd_80211, &msg) && msg.event_code == 4,
         "initial 802.11 LINK_CHANGED delivered on filter setup");
 
-  // Reasserting power in response to a notification must not generate another one.
-  // Even a request for the opposite state cannot change the Android radio.
+  // The guest's Wi-Fi switch defaults on and independently gates Android Internet.
   uint32_t power[6] = {1, 1, 1};  // version, radio count, state[4]
-  check(!a80211_set(19, power, sizeof power).err, "POWER on acknowledged");
-  power[2] = 0;
-  check(!a80211_set(19, power, sizeof power).err, "POWER off acknowledged");
+  check(wifi::powered() && wifi::associated() && wifi::internet_allowed(),
+        "guest Wi-Fi switch defaults on with Android Internet");
+  check(!a80211_set(19, power, sizeof power).err, "POWER on (already on) acknowledged");
   check(!a80211_get(19, power, sizeof power).err && power[2] == 1,
-        "POWER still reports Android's state");
-  // SCAN_DONE follows both writes in the same event ring.
+        "POWER reports the guest switch state");
+  // SCAN_DONE follows; a same-state POWER write emits no POWER_CHANGED.
   check(!a80211_set(10, nullptr, 0).err && recv_kev(fd_80211, &msg) && msg.event_code == 10,
-        "POWER writes do not echo POWER_CHANGED");
+        "POWER reassertion does not emit POWER_CHANGED");
 
   // VPN changes effective en0 IP while underlying Wi-Fi IP stays unchanged.
   const uint32_t old_eff = g_mock_en0_addr.load(std::memory_order_acquire);
@@ -467,7 +471,7 @@ void test_events_and_handover() {
       if (down == 1) saw_80211_down = true;
     }
   }
-  check(power_events == 1, "one POWER_CHANGED for Android turning Wi-Fi off");
+  check(power_events == 0, "no POWER_CHANGED when Android Wi-Fi link drops (guest switch stays on)");
   check(saw_80211_down, "802.11 LINK_CHANGED down emitted when Wi-Fi turns off");
   check(!recv_kev(fd_dl, &msg, 100),
         "no KEV_DL_LINK_OFF while cellular keeps en0 active");
@@ -487,7 +491,7 @@ void test_events_and_handover() {
         saw_assoc_done = true;
     }
   }
-  check(power_events == 1, "one POWER_CHANGED for Android turning Wi-Fi on");
+  check(power_events == 0, "no POWER_CHANGED when Android Wi-Fi link returns (guest switch stays on)");
   check(saw_assoc_done, "ASSOC_DONE carries 0x21c payload with result=1 and given=1");
 
   check(recv_kev(fd_dl, &msg, 150) && msg.event_code == 13,
@@ -664,6 +668,82 @@ void test_scans_and_commands() {
   close(fd_80211);
 }
 
+void test_guest_power_switch() {
+  const uint32_t eff_ip = htonl(0x0a000002u);
+  g_mock_en0_addr.store(eff_ip, std::memory_order_release);
+  g_mock_en0_mask.store(htonl(0xffffff00u), std::memory_order_release);
+  wifi::report(make_report("SwitchNet", wifi::kSecWpa2Psk, 5240, htonl(0xc0a80132u)));
+
+  int fd_80211 = open_filtered_kev(6, 1);
+  KevMsg msg{};
+  check(recv_kev(fd_80211, &msg) && msg.event_code == 4,
+        "initial LINK_CHANGED for guest switch test");
+
+  // Turning the guest switch off stops Internet and hides/drops en0 independently of the
+  // host report, emitting POWER_CHANGED and a link-down event.
+  uint32_t power[6] = {1, 1, 0};
+  check(!a80211_set(19, power, sizeof power).err, "guest POWER off accepted");
+  wifi::Report cur{};
+  wifi::current(&cur);
+  check(cur.powered == 0 && cur.associated == 0, "guest POWER off clears powered/associated");
+  check(!wifi::powered() && !wifi::associated() && !wifi::internet_allowed(),
+        "guest POWER off blocks Android Internet");
+  uint32_t state[6] = {};
+  check(!a80211_get(19, state, sizeof state).err && state[2] == 0,
+        "POWER get reports guest switch off");
+  int32_t assoc_res = 0;
+  check(!a80211_get(21, nullptr, 0, &assoc_res).err && assoc_res == 2,
+        "ASSOCIATE_RESULT reports failure while guest switch is off");
+  bool saw_power = false, saw_down = false;
+  while (recv_kev(fd_80211, &msg, 150)) {
+    if (msg.event_code == 1) saw_power = true;
+    if (msg.event_code == 4) {
+      uint32_t down = 0;
+      memcpy(&down, msg.data + 16, 4);
+      if (down == 1) saw_down = true;
+    }
+  }
+  check(saw_power && saw_down, "guest POWER off emits POWER_CHANGED and link down");
+
+  // A host report published while the guest switch is off must not turn it back on.
+  wifi::report(make_report("OtherNet", wifi::kSecOpen, 2437, htonl(0xc0a80164u)));
+  wifi::current(&cur);
+  check(cur.powered == 0 && cur.associated == 0, "host report cannot bypass guest switch off");
+  check(!wifi::internet_allowed(), "host report keeps guest Internet blocked");
+
+  // Turning it back on restores the latest host network and Internet access.
+  uint32_t on[6] = {1, 1, 1};
+  check(!a80211_set(19, on, sizeof on).err, "guest POWER on accepted");
+  wifi::current(&cur);
+  check(cur.powered == 1 && cur.associated == 1 && cur.ssid_len == 8 &&
+            memcmp(cur.ssid, "OtherNet", 8) == 0,
+        "guest POWER on restores latest host network");
+  check(wifi::powered() && wifi::associated() && wifi::internet_allowed(),
+        "guest POWER on restores Android Internet");
+  saw_power = false;
+  bool saw_up = false;
+  while (recv_kev(fd_80211, &msg, 150)) {
+    if (msg.event_code == 1) saw_power = true;
+    if (msg.event_code == 4) {
+      uint32_t down = 1;
+      memcpy(&down, msg.data + 16, 4);
+      if (down == 0) saw_up = true;
+    }
+  }
+  check(saw_power && saw_up, "guest POWER on emits POWER_CHANGED and link up");
+
+  // The 4-byte state form also toggles the guest switch.
+  uint32_t short_off = 0;
+  check(!a80211_set(19, &short_off, sizeof short_off).err && !wifi::internet_allowed(),
+        "4-byte POWER off toggles guest switch");
+  uint32_t short_on = 1;
+  check(!a80211_set(19, &short_on, sizeof short_on).err && wifi::internet_allowed(),
+        "4-byte POWER on restores guest switch");
+
+  wifi::on_fd_closed(fd_80211);
+  close(fd_80211);
+}
+
 }  // namespace
 
 int main() {
@@ -675,6 +755,7 @@ int main() {
   test_socket_and_security();
   test_events_and_handover();
   test_scans_and_commands();
+  test_guest_power_switch();
 
   if (g_failures) {
     fprintf(stderr, "wifitest: %d failure(s)\n", g_failures);

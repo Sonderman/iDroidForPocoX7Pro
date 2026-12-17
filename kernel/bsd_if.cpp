@@ -98,6 +98,9 @@ uint32_t ipv4_source(uint32_t destination) {
 
 NetIfInfo net_if_info() {
   NetIfInfo info;
+  // The guest's Wi-Fi switch stops the Android Internet bridge: present en0 without
+  // addresses/routes while it is off, independently of Android's Wi-Fi radio state.
+  if (wifi::enabled() && !wifi::internet_allowed()) return info;
   const uint32_t dest = htonl(0xc0000201);
   info.addr = ipv4_source(dest);
   if (!info.addr) return info;
@@ -164,6 +167,7 @@ struct In6Addr {
 // The IPv6 addresses of the host interface behind en0.
 std::vector<In6Addr> en0_ipv6() {
   std::vector<In6Addr> found;
+  if (wifi::enabled() && !wifi::internet_allowed()) return found;
   const uint32_t host = net_guest_ifindex_to_host(kEn0Index);
   char name[IF_NAMESIZE];
   if (host <= 1 || !if_indextoname(host, name)) return found;

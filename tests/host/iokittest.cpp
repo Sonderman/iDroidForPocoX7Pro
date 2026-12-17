@@ -206,6 +206,7 @@ uint64_t add_interest(uint32_t, const uint64_t[8], uint64_t) {
 }  // namespace battery
 
 namespace wifi {
+bool internet_allowed() { return true; }
 bool enabled() { return false; }
 }  // namespace wifi
 

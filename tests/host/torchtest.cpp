@@ -57,6 +57,7 @@ namespace battery {
 void report(const Report&) {}
 }  // namespace battery
 namespace wifi {
+bool internet_allowed() { return true; }
 void report(const Report&) {}
 }  // namespace wifi
 namespace sensors {

@@ -92,6 +92,8 @@ bool is_inherited_writable(int) { return false; }
 bool is_writable_fd(int) { return false; }
 }  // namespace torch
 namespace wifi {
+bool g_internet_allowed = true;
+bool internet_allowed() { return g_internet_allowed; }
 bool enabled() { return false; }
 int open_kev_socket() { return -1; }
 void on_fd_closed(int) {}
@@ -1921,6 +1923,32 @@ int main() {
       check("connect global IPv6 on AF_INET socket preserves EAFNOSUPPORT",
             call(B_connect, {v4s.v0, G(kAddr), 28}).err == darwin::EAFNOSUPPORT_);
       close(static_cast<int>(v4s.v0));
+    }
+  }
+
+  {
+    // Guest Wi-Fi switch off gates all non-loopback Internet operations.
+    trap::Sys s = call(B_socket, {2, SOCK_DGRAM, 0});
+    int u = s.err ? -1 : static_cast<int>(s.v0);
+    check("guest switch gating socket", u >= 0);
+    if (u >= 0) {
+      uint32_t testnet = htonl(0xc0000201u);  // 192.0.2.1
+      darwin_in(kAddr, htons(80), testnet);
+      wifi::g_internet_allowed = false;
+      trap::Sys c = call(B_connect, {static_cast<uint64_t>(u), G(kAddr), 16});
+      check("guest switch off blocks Internet connect with ENETUNREACH",
+            c.err == darwin::err(ENETUNREACH));
+      darwin_in(kAddr, htons(53), testnet);
+      memcpy(gmem + kData, "ping", 4);
+      trap::Sys st = call(B_sendto, {static_cast<uint64_t>(u), G(kData), 4, 0, G(kAddr), 16});
+      check("guest switch off blocks Internet sendto with ENETUNREACH",
+            st.err == darwin::err(ENETUNREACH));
+      darwin_in(kAddr, htons(80), htonl(INADDR_LOOPBACK));
+      trap::Sys lo = call(B_connect, {static_cast<uint64_t>(u), G(kAddr), 16});
+      check("guest switch off leaves loopback connect reachable",
+            lo.err != darwin::err(ENETUNREACH));
+      wifi::g_internet_allowed = true;
+      close(u);
     }
   }
 

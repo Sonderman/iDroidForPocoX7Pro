@@ -31,6 +31,7 @@
 #include "vm.h"
 
 namespace idroid::wifi {
+void set_guest_powered(bool on);
 namespace {
 
 namespace d = idroid::darwin;
@@ -155,6 +156,7 @@ struct Shared {
   std::atomic<uint32_t> event_seq{0};
   std::atomic<uint32_t> cmd_seq{0};
   std::atomic<uint32_t> cmd_wake_gen{0};
+  std::atomic<uint32_t> guest_powered{1};
   bool enabled = false;
   bool client_connected = false;
   bool has_report = false;
@@ -238,8 +240,17 @@ Report default_fallback_report() {
 }
 
 Report effective_report_locked() {
-  if (!g_shared->has_report) return default_fallback_report();
-  return g_shared->report;
+  if (!g_shared->guest_powered.load(std::memory_order_relaxed)) {
+    Report off{};
+    off.powered = 0;
+    off.associated = 0;
+    return off;
+  }
+  Report r = g_shared->has_report ? g_shared->report : default_fallback_report();
+  // The guest's Wi-Fi switch controls whether iOS uses Android's Internet; it is not the
+  // Android Wi-Fi radio's power state. IPv4/SSID/link fields still come from the host.
+  r.powered = 1;
+  return r;
 }
 
 uint32_t enqueue_command_locked(CommandOp op, uint32_t arg = 0) {
@@ -841,10 +852,24 @@ Sys handle_set_a80211(const A80211Req& req) {
       }
       return Sys::ok();
     }
-    case 19:  // POWER
-      // Android owns the radio. Only report() can observe a power change.
-      // Echoing the request as POWER_CHANGED makes wifid reassert power in a loop.
+    case 19: {  // POWER: guest Wi-Fi switch (use Android's Internet or don't)
+      if (!g_shared || !req.req_data) return Sys::ok();
+      uint32_t state = 0;
+      bool have_state = false;
+      if (req.req_len >= 12 && vm::range_in_guest(req.req_data, 12)) {
+        memcpy(&state, gp<uint8_t>(req.req_data) + 8, 4);
+        have_state = true;
+      } else if (req.req_len >= 4 && vm::range_in_guest(req.req_data, 4)) {
+        memcpy(&state, gp<uint8_t>(req.req_data), 4);
+        have_state = true;
+      }
+      if (!have_state && req.req_val) {
+        state = static_cast<uint32_t>(req.req_val);
+        have_state = true;
+      }
+      if (have_state) set_guest_powered(state != 0);
       return Sys::ok();
+    }
     case 20: {  // ASSOCIATE: report current host state
       Report r{};
       current(&r);
@@ -974,11 +999,88 @@ void report_scans(uint32_t scan_seq, const ScanEntry* entries, size_t count) {
   if (wake_evt) shm::futex_wake_all(&g_shared->event_seq);
 }
 
+bool emit_transition_locked(const Report& prev, const Report& now_eff,
+                            uint32_t prev_eff_addr, uint32_t prev_eff_mask,
+                            uint32_t eff_addr, uint32_t eff_mask) {
+  bool notify_events = false;
+  bool prev_assoc = prev.powered && prev.associated;
+  bool now_assoc = now_eff.powered && now_eff.associated;
+  if (prev.powered != now_eff.powered) {
+    push_80211_event_locked(kEvtPowerChanged);
+    notify_events = true;
+  }
+  bool link_changed = (prev_assoc != now_assoc) ||
+                      (prev.ssid_len != now_eff.ssid_len) ||
+                      (memcmp(prev.ssid, now_eff.ssid, std::min<uint32_t>(now_eff.ssid_len, 32)) != 0) ||
+                      (memcmp(prev.bssid, now_eff.bssid, 6) != 0) ||
+                      (prev.security != now_eff.security);
+  if (link_changed) {
+    LinkChangedData lc{};
+    lc.down = now_assoc ? 0 : 1;
+    lc.rssi = std::clamp(now_eff.rssi, -100, -20);
+    lc.noise = static_cast<uint16_t>(static_cast<int16_t>(-95));
+    lc.snr = static_cast<uint16_t>(std::max(0, lc.rssi + 95));
+    push_80211_event_locked(kEvtSsidChanged);
+    push_80211_event_locked(kEvtBssidChanged);
+    if (now_assoc) push_assoc_done_locked(1);
+    push_80211_event_locked(kEvtLinkChanged, &lc, sizeof lc);
+    notify_events = true;
+  }
+  const bool prev_dl_up = prev_assoc || prev_eff_addr != 0;
+  const bool now_dl_up = now_assoc || eff_addr != 0;
+  if (prev_dl_up != now_dl_up || (link_changed && now_assoc)) {
+    push_dl_event_locked(now_dl_up ? kKevDlLinkOn : kKevDlLinkOff);
+    notify_events = true;
+  }
+  if (prev_eff_addr != eff_addr || prev_eff_mask != eff_mask) {
+    if (prev_eff_addr) push_inet_event_locked(kKevInetAddrDeleted, prev_eff_addr, prev_eff_mask);
+    if (eff_addr) push_inet_event_locked(kKevInetNewAddr, eff_addr, eff_mask);
+    notify_events = true;
+  }
+  return notify_events;
+}
+
+void log_state(const Report& r, uint32_t eff_addr) {
+  // This log is shared in bug reports. Keep network names and addresses out of it.
+  logf("ikernel: wifi: %s, %s, sec=%u, rssi=%d dBm, freq=%u MHz, %u Mbps, en0 IPv4=%s",
+       r.powered ? "on" : "off", r.associated ? "associated" : "idle",
+       static_cast<unsigned>(r.security), r.rssi, r.frequency, r.link_speed,
+       eff_addr ? "present" : "absent");
+}
+
+void set_guest_powered(bool on) {
+  if (!g_shared) return;
+  bool notify_events = false;
+  Report shown{};
+  uint32_t eff_addr = 0, eff_mask = 0;
+  {
+    shm::Hold hold(g_shared->lock);
+    const uint32_t want = on ? 1u : 0u;
+    if (g_shared->guest_powered.load(std::memory_order_relaxed) == want) return;
+    Report prev = effective_report_locked();
+    uint32_t prev_eff_addr = g_shared->effective_ipv4_addr;
+    uint32_t prev_eff_mask = g_shared->effective_ipv4_mask;
+    g_shared->guest_powered.store(want, std::memory_order_release);
+    trap::net_en0_ipv4(&eff_addr, &eff_mask);
+    Report now_eff = effective_report_locked();
+    g_shared->effective_ipv4_addr = eff_addr;
+    g_shared->effective_ipv4_mask = eff_mask;
+    g_shared->generation.fetch_add(1, std::memory_order_release);
+    notify_events = emit_transition_locked(prev, now_eff, prev_eff_addr, prev_eff_mask,
+                                           eff_addr, eff_mask);
+    shown = now_eff;
+  }
+  shm::futex_wake_all(&g_shared->generation);
+  if (notify_events) shm::futex_wake_all(&g_shared->event_seq);
+  log_state(shown, eff_addr);
+}
+
 void report(const Report& r) {
   uint32_t eff_addr = 0, eff_mask = 0;
   trap::net_en0_ipv4(&eff_addr, &eff_mask);
   bool first = false;
   bool notify_events = false;
+  Report shown{};
   {
     shm::Hold hold(g_shared->lock);
     first = !g_shared->has_report;
@@ -993,63 +1095,21 @@ void report(const Report& r) {
     Report now_eff = effective_report_locked();
 
     g_shared->generation.fetch_add(1, std::memory_order_release);
-
-    if (!first) {
-      bool prev_assoc = prev.powered && prev.associated;
-      bool now_assoc = now_eff.powered && now_eff.associated;
-      if (prev.powered != now_eff.powered) {
-        push_80211_event_locked(kEvtPowerChanged);
-        notify_events = true;
-      }
-      bool link_changed = (prev_assoc != now_assoc) ||
-                          (prev.ssid_len != now_eff.ssid_len) ||
-                          (memcmp(prev.ssid, now_eff.ssid, std::min<uint32_t>(now_eff.ssid_len, 32)) != 0) ||
-                          (memcmp(prev.bssid, now_eff.bssid, 6) != 0) ||
-                          (prev.security != now_eff.security);
-      if (link_changed) {
-        LinkChangedData lc{};
-        lc.down = now_assoc ? 0 : 1;
-        lc.rssi = std::clamp(now_eff.rssi, -100, -20);
-        lc.noise = static_cast<uint16_t>(static_cast<int16_t>(-95));
-        lc.snr = static_cast<uint16_t>(std::max(0, lc.rssi + 95));
-        push_80211_event_locked(kEvtSsidChanged);
-        push_80211_event_locked(kEvtBssidChanged);
-        if (now_assoc) push_assoc_done_locked(1);
-        push_80211_event_locked(kEvtLinkChanged, &lc, sizeof lc);
-        notify_events = true;
-      }
-      const bool prev_dl_up = prev_assoc || prev_eff_addr != 0;
-      const bool now_dl_up = now_assoc || eff_addr != 0;
-      if (prev_dl_up != now_dl_up || (link_changed && now_assoc)) {
-        push_dl_event_locked(now_dl_up ? kKevDlLinkOn : kKevDlLinkOff);
-        notify_events = true;
-      }
-      if (prev_eff_addr != eff_addr || prev_eff_mask != eff_mask) {
-        if (prev_eff_addr) push_inet_event_locked(kKevInetAddrDeleted, prev_eff_addr, prev_eff_mask);
-        if (eff_addr) push_inet_event_locked(kKevInetNewAddr, eff_addr, eff_mask);
-        notify_events = true;
-      }
-    }
+    if (!first) notify_events = emit_transition_locked(prev, now_eff, prev_eff_addr,
+                                                       prev_eff_mask, eff_addr, eff_mask);
+    shown = now_eff;
   }
   shm::futex_wake_all(&g_shared->generation);
   if (notify_events) shm::futex_wake_all(&g_shared->event_seq);
 
-  if (first || notify_events) {
-    // This log is shared in bug reports. Keep network names and addresses out of it.
-    logf("ikernel: wifi: %s, %s, sec=%u, rssi=%d dBm, freq=%u MHz, %u Mbps, en0 IPv4=%s",
-         r.powered ? "on" : "off", r.associated ? "associated" : "idle",
-         static_cast<unsigned>(r.security), r.rssi, r.frequency, r.link_speed,
-         eff_addr ? "present" : "absent");
-  }
+  if (first || notify_events) log_state(shown, eff_addr);
 }
 
 void current(Report* out) {
   if (g_shared) {
     shm::Hold hold(g_shared->lock);
-    if (g_shared->has_report) {
-      *out = effective_report_locked();
-      return;
-    }
+    *out = effective_report_locked();
+    return;
   }
   *out = default_fallback_report();
 }
@@ -1064,6 +1124,10 @@ bool associated() {
   Report r{};
   current(&r);
   return r.powered != 0 && r.associated != 0;
+}
+
+bool internet_allowed() {
+  return !enabled() || g_shared->guest_powered.load(std::memory_order_acquire) != 0;
 }
 
 int open_kev_socket() {

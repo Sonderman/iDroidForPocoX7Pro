@@ -2140,6 +2140,10 @@ uint32_t control_to_guest(int fd, msghdr& msg, uint8_t* dst, uint32_t room, bool
 }
 
 bool global_ipv6_unreachable(int fd, const sockaddr* sa);
+bool loopback(const sockaddr_storage& ss);
+bool internet_address(const sockaddr_storage& ss);
+bool socket_internet_fd(int fd);
+bool guest_internet_blocked(int fd, const sockaddr_storage* explicit_addr);
 
 // Darwin's msghdr has 32-bit vector and control lengths. The iovec array
 // itself has the native arm64 layout.
@@ -2165,6 +2169,8 @@ Sys socket_message(int fd, uint64_t addr, int flags, bool receive) {
         return Sys::fail(d::EFAULT_);
     }
   }
+  if (receive && !wifi::internet_allowed() && socket_internet_fd(fd))
+    return Sys::fail(d::err(ENETUNREACH));
   msghdr msg{};
   msg.msg_iov = h.iov;
   msg.msg_iovlen = h.count;
@@ -2183,6 +2189,8 @@ Sys socket_message(int fd, uint64_t addr, int flags, bool receive) {
   }
   std::vector<uint8_t> control;
   if (!receive) {
+    if (guest_internet_blocked(fd, h.name ? &peer.storage : nullptr))
+      return Sys::fail(d::err(ENETUNREACH));
     if (net_ctl_fd(fd)) {
       std::vector<uint8_t> flat;
       for (int32_t i = 0; i < h.count; ++i) {
@@ -2442,6 +2450,43 @@ bool loopback(const sockaddr_storage& ss) {
   return true;  // not an Internet socket: nothing arrives from outside
 }
 
+bool internet_address(const sockaddr_storage& ss) {
+  return (ss.ss_family == AF_INET || ss.ss_family == AF_INET6) && !loopback(ss);
+}
+
+bool socket_peer_internet(int fd) {
+  sockaddr_storage peer{};
+  socklen_t len = sizeof peer;
+  if (getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &len) != 0) return false;
+  return internet_address(peer);
+}
+
+// Any AF_INET/AF_INET6 socket that is not a loopback connection/binding.
+bool socket_internet_fd(int fd) {
+  sockaddr_storage ss{};
+  socklen_t len = sizeof ss;
+  if (getpeername(fd, reinterpret_cast<sockaddr*>(&ss), &len) == 0) return internet_address(ss);
+  len = sizeof ss;
+  if (getsockname(fd, reinterpret_cast<sockaddr*>(&ss), &len) == 0) {
+    if (ss.ss_family == AF_INET) {
+      return internet_address(ss) ||
+             reinterpret_cast<const sockaddr_in&>(ss).sin_addr.s_addr == 0;
+    }
+    if (ss.ss_family == AF_INET6) {
+      return internet_address(ss) ||
+             IN6_IS_ADDR_UNSPECIFIED(&reinterpret_cast<const sockaddr_in6&>(ss).sin6_addr);
+    }
+  }
+  return false;
+}
+
+// While the guest's Wi-Fi switch is off, no guest socket may reach Android's Internet.
+// Loopback (including local sockets) remains available.
+bool guest_internet_blocked(int fd, const sockaddr_storage* explicit_addr) {
+  if (wifi::internet_allowed()) return false;
+  return explicit_addr ? internet_address(*explicit_addr) : socket_peer_internet(fd);
+}
+
 // Listening sockets take connections from inside the device only. The firmware's launchd
 // listens for lockdownd (62078) and remote pairing on every interface; on the Android device
 // that would put them on its Wi-Fi. Bound to the loopback interface where the host allows it
@@ -2504,6 +2549,10 @@ bool global_ipv6_unreachable(int fd, const sockaddr* sa) {
 }
 
 Sys connect_socket(int fd, Address& dst) {
+  if (guest_internet_blocked(fd, &dst.storage)) {
+    kevent::socket_ready(fd);
+    return Sys::fail(d::err(ENETUNREACH));
+  }
   if (!lo_routed(dst) && global_ipv6_unreachable(fd, dst.ptr())) {
     kevent::socket_ready(fd);
     return Sys::fail(d::err(ENETUNREACH));
@@ -3479,7 +3528,7 @@ uint32_t g_route_last_source = 0;  // guarded by g_necp_lock
 bool g_route_seen_up = false;      // guarded by g_necp_lock
 
 void refresh_route() {
-  uint32_t source = net_ipv4_source();
+  uint32_t source = wifi::internet_allowed() ? net_ipv4_source() : 0;
   const uint64_t now = commpage::absolute_time();
   bool up = source != 0;
   if (up) {
@@ -4183,6 +4232,7 @@ Sys resolve4(const uint64_t* a) {
       return Sys::ok();
     }
   }
+  if (!wifi::internet_allowed()) return Sys::ok();
 
   uint8_t stage[256] = {};
   const size_t stage_cap = std::min<size_t>(cap, sizeof stage);
@@ -4292,6 +4342,10 @@ bool net_call(int n, const uint64_t* a, Sys* out) {
     }
     case B_getsockname: case B_getpeername: case B_recvfrom: case B_recvfrom_nocancel: {
       bool recv = n == B_recvfrom || n == B_recvfrom_nocancel;
+      if (recv && !wifi::internet_allowed() && socket_internet_fd(fd)) {
+        *out = Sys::fail(d::err(ENETUNREACH));
+        return true;
+      }
       uint64_t dst = a[recv ? 4 : 1], len = a[recv ? 5 : 2];
       if ((!recv || dst) && (!vm::range_in_guest(len, 4) ||
           !vm::range_in_guest(dst, std::min(*gp<uint32_t>(len), kAddressMax)))) {
@@ -4361,6 +4415,10 @@ bool net_call(int n, const uint64_t* a, Sys* out) {
       }
       Address addr;
       int e = a[4] ? addr.read(a[4], a[5]) : 0;
+      if (!e && guest_internet_blocked(fd, a[4] ? &addr.storage : nullptr)) {
+        *out = Sys::fail(d::err(ENETUNREACH));
+        return true;
+      }
       bool done;
       if (!e && a[4]) {
         e = lo_route(fd, addr, false, &done);

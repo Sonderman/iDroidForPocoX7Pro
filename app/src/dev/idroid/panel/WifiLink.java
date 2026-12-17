@@ -89,6 +89,7 @@ final class WifiLink {
     private int pokeGen;
     private Thread worker;
     private ConnectivityManager.NetworkCallback networkCallback;
+    private ConnectivityManager.NetworkCallback defaultCallback;
     private BroadcastReceiver receiver;
 
     private WifiLink(Context c) {
@@ -177,6 +178,27 @@ final class WifiLink {
                 }
             } catch (SecurityException ignored) {
             }
+
+            // The guest Wi-Fi switch is independent of Android's Wi-Fi radio; publish
+            // whenever Android's active internet network changes (Wi-Fi, cellular, VPN).
+            ConnectivityManager.NetworkCallback def = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) { publishIfStarted(); }
+                @Override public void onLost(Network network) { publishIfStarted(); }
+                @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                    publishIfStarted();
+                }
+                @Override public void onLinkPropertiesChanged(Network network, LinkProperties props) {
+                    publishIfStarted();
+                }
+            };
+            try {
+                cm.registerDefaultNetworkCallback(def);
+                synchronized (lock) {
+                    if (sessionGen == gen) defaultCallback = def;
+                    else cm.unregisterNetworkCallback(def);
+                }
+            } catch (RuntimeException ignored) {
+            }
         }
 
         BroadcastReceiver r = new BroadcastReceiver() {
@@ -222,6 +244,7 @@ final class WifiLink {
 
     private void shutdown() {
         ConnectivityManager.NetworkCallback cb;
+        ConnectivityManager.NetworkCallback dcb;
         BroadcastReceiver r;
         LocalSocket s;
         Thread t;
@@ -234,6 +257,8 @@ final class WifiLink {
             wifiNetworks.clear();
             cb = networkCallback;
             networkCallback = null;
+            dcb = defaultCallback;
+            defaultCallback = null;
             r = receiver;
             receiver = null;
             s = socket;
@@ -246,6 +271,12 @@ final class WifiLink {
         if (cm != null && cb != null) {
             try {
                 cm.unregisterNetworkCallback(cb);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        if (cm != null && dcb != null) {
+            try {
+                cm.unregisterNetworkCallback(dcb);
             } catch (IllegalArgumentException ignored) {
             }
         }
@@ -461,33 +492,29 @@ final class WifiLink {
 
     private void publish() {
         ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
-        WifiManager wm = app.getSystemService(WifiManager.class);
-        boolean powered = false;
-        if (wm != null) {
-            try {
-                powered = wm.isWifiEnabled();
-            } catch (SecurityException ignored) {
-            }
-        }
         Network active = null;
+        NetworkCapabilities caps = null;
+        LinkProperties props = null;
         if (cm != null) {
             try {
                 active = cm.getActiveNetwork();
+                if (active != null) {
+                    caps = cm.getNetworkCapabilities(active);
+                    props = cm.getLinkProperties(active);
+                }
             } catch (SecurityException ignored) {
             }
         }
-        NetworkCapabilities caps = null;
-        LinkProperties props = null;
         synchronized (lock) {
             if (!started) return;
-            NetEntry chosen = selectActiveWifiLocked(active);
-            if (chosen != null) {
-                caps = chosen.caps;
-                props = chosen.props;
-            }
         }
-        boolean associated = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
-        if (associated) powered = true;
+        // The kernel's guest Wi-Fi switch decides whether this is used; the report only
+        // describes Android's active internet network. A cellular or VPN default path is
+        // therefore a connected Wi-Fi link too; if there is no internet, stay powered but idle.
+        boolean online = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        boolean wifiActive = online && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+        boolean powered = online;
+        boolean associated = online;
 
         int rssi = -52;
         int freq = 5180;
@@ -496,28 +523,30 @@ final class WifiLink {
         byte[] ssidBytes = FALLBACK_SSID;
         byte[] bssidBytes = FALLBACK_BSSID;
 
-        WifiInfo info = currentWifiInfo(caps);
-        if (info != null) {
-            int r = info.getRssi();
-            if (r > -120 && r < 0) rssi = r;
-            int f = info.getFrequency();
-            if (f >= 2400 && f <= 7200) freq = f;
-            int s = Build.VERSION.SDK_INT >= 29 ? info.getTxLinkSpeedMbps() : info.getLinkSpeed();
-            if (s <= 0) s = info.getLinkSpeed();
-            if (s > 0) speed = s;
-            security = mapSecurityType(info);
-            String rawSsid = info.getSSID();
-            if (rawSsid != null && !rawSsid.isEmpty() && !"<unknown ssid>".equals(rawSsid)) {
-                if (rawSsid.length() >= 2 && rawSsid.startsWith("\"") && rawSsid.endsWith("\"")) {
-                    rawSsid = rawSsid.substring(1, rawSsid.length() - 1);
+        if (wifiActive) {
+            WifiInfo info = currentWifiInfo(caps);
+            if (info != null) {
+                int r = info.getRssi();
+                if (r > -120 && r < 0) rssi = r;
+                int f = info.getFrequency();
+                if (f >= 2400 && f <= 7200) freq = f;
+                int s = Build.VERSION.SDK_INT >= 29 ? info.getTxLinkSpeedMbps() : info.getLinkSpeed();
+                if (s <= 0) s = info.getLinkSpeed();
+                if (s > 0) speed = s;
+                security = mapSecurityType(info);
+                String rawSsid = info.getSSID();
+                if (rawSsid != null && !rawSsid.isEmpty() && !"<unknown ssid>".equals(rawSsid)) {
+                    if (rawSsid.length() >= 2 && rawSsid.startsWith("\"") && rawSsid.endsWith("\"")) {
+                        rawSsid = rawSsid.substring(1, rawSsid.length() - 1);
+                    }
+                    if (!rawSsid.isEmpty()) {
+                        byte[] utf8 = rawSsid.getBytes(StandardCharsets.UTF_8);
+                        if (utf8.length <= 32) ssidBytes = utf8;
+                    }
                 }
-                if (!rawSsid.isEmpty()) {
-                    byte[] utf8 = rawSsid.getBytes(StandardCharsets.UTF_8);
-                    if (utf8.length <= 32) ssidBytes = utf8;
-                }
+                byte[] parsedBssid = parseMac(info.getBSSID());
+                if (parsedBssid != null) bssidBytes = parsedBssid;
             }
-            byte[] parsedBssid = parseMac(info.getBSSID());
-            if (parsedBssid != null) bssidBytes = parsedBssid;
         }
 
         byte[] ip4 = new byte[4];
