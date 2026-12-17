@@ -1,0 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <!-- The app's own update: GitHub's rate limit on the checks of an address (UpdateCheck). -->
+    <string name="update_rate_limited">GitHub bu ağdan saat başına izin verdiği kadar güncelleme denetimi aldı (VPN gibi tek adresi paylaşanlar bunu ortak kullanır). Daha sonra yeniden deneyin.</string>
+</resources>
